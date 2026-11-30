@@ -1,0 +1,7 @@
+The data size(row x col) is:(6 x 2)
+ORDERNO, CUSTOMER_ID
+116, 5
+117, 14
+118, 13
+119, 2
+120, 20

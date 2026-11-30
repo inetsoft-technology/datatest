@@ -1,7 +1,7 @@
 """Remove the worksheets of the dbmatrix module from the ws storage zip.
 
 usage: python ws_dbmatrix_split.py <src.zip> <dst.zip>
-       src = the output of the zip chain (ws_pair_gen.py), which is also the dbmatrix storage zip
+       src = the output of the zip chain (ws_h2_gen.py), which is also the dbmatrix storage zip
              (dbmatrix/src/test/resources/config/dbmatrix-storage.zip),
        dst = the ws storage zip to write (ws/src/test/resources/config/wsStorage.zip). Run ./mvnw clean -pl ws after.
 

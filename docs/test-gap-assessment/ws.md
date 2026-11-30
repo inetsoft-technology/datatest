@@ -4,7 +4,7 @@
 
 ## 1. 结论
 
-- **验证机制：** `WorksheetTest` 已是严格模式（PR #213）：导出失败、少导出、上传失败都会让用例失败。95 个用例（ws 62 个；dbmatrix 33 个，其中成对对照的 4 个按 7 个库展开为 28 次运行）中，除 `InRange_Spec` 和 2 个 `@Ignore`（`clickhouse`、`ws group case check`）外都真正比对数据。查询失败时产品导出的占位表由 `ws_scan.py crosscheck` 检查；`WSPair_Spec` 把下推一侧失败的对标为 failed，两侧都失败的对算作错误。
+- **验证机制：** `WorksheetTest` 已是严格模式（PR #213）：导出失败、少导出、上传失败都会让用例失败。96 个用例（ws 62 个；dbmatrix 34 个，其中成对对照的 4 个按 7 个库展开为 28 次运行）中，除 `InRange_Spec` 和 2 个 `@Ignore`（`clickhouse`、`ws group case check`）外都真正比对数据。查询失败时产品导出的占位表由 `ws_scan.py crosscheck` 检查；`WSPair_Spec` 把下推一侧失败的对标为 failed，两侧都失败的对算作错误。
 - **CI：** `test-ws.yml` 只能手动触发、失败不挡合入；Jenkins 没有 ws 阶段；`InRange_Spec` 在 Linux 上整个跳过，所以**表条件里的 date in 在 CI 上是 0 覆盖**。严格模式之后 CI 没有跑过（最后一次 2026-10-13）。
 - **执行路径：** 全部用 `LIVE_MODE`，没有 `RUNTIME_MODE`。是否下推由 plan 记录并进入基线：`DataComposition_Spec` 的 9 个用例（G5）、G11 样板、8b 和 G12 样板、方言执行检查；成对对照（`WSPair_Spec`）对每个条件各建一张下推表和一张内存表，逐对比较，只允许白名单里写明 bug 号或数据库规则的差异。
 - **各库差异：** 7 个服务器库（Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix）上，G11 的 5 类代表场景、`sqlhelper.xml` 声明的操作（方言执行检查）、条件运算 × 列类型（日期、时间戳、TIME、整数、小数、BIGINT、REAL、VARCHAR、CHAR、布尔、夏令时）的下推与内存对照都已覆盖。ClickHouse 只有 G8、G11 样板（`DB/clickhouseSamples`），方言检查和成对对照待扩充测试数据。
@@ -16,7 +16,7 @@
 
 ## 2. 覆盖情况
 
-**规模：** ws 6 个 spec、62 个用例（`DataComposition` 10、`InRange` 4、`WSAsset` 2、`WSData` 27、`WSOthers` 9、`WSProperty` 10）；dbmatrix 3 个 spec、33 个用例（`WSMultiDB` 29、`WSPair` 3、`WSPairDst` 1（成对对照按库展开共 28 次））。`wsStorage.zip`：97 个 worksheet、4 个 viewsheet、32 个逻辑模型、13 个数据源；`dbmatrix-storage.zip` 是 zip 生成链的输出（175 个 worksheet），`wsStorage.zip` 由它去掉 dbmatrix 专用的 78 个 `DB/` worksheet 得到（`ws_dbmatrix_split.py`）。实际运行范围（去掉 Linux 上跳过的 `InRange_Spec` 和 2 个 `@Ignore`）：ws 47 个 worksheet、578 张可见表；dbmatrix 29 个 worksheet、1907 张，另加成对对照的 49 个 worksheet、3452 张表（`WSPair_Spec` 按库拼接 worksheet 名，`ws_scan.py` 不计入）。下面的覆盖矩阵和统计是评估时的口径（42 个 worksheet、470 张表，不含后来加入运行的 `suquery_execute`、`specialChar`、`DB/setOperation`、`DB/fullOuterJoin`、`DB/statAggregate`、`DB/dateGroup`、`DB/maxRows`、`DB/nonEquiJoin`、`DB/stringCompare`、`DB/stringOps`、`DB/postCondition`、`DB/dateInRolling`、`DB/clickhouseSamples`，以及 8b 的 7 个、G12 的 6 个、方言执行检查的 8 个）。
+**规模：** ws 6 个 spec、62 个用例（`DataComposition` 10、`InRange` 4、`WSAsset` 2、`WSData` 27、`WSOthers` 9、`WSProperty` 10）；dbmatrix 3 个 spec、34 个用例（`WSMultiDB` 30、`WSPair` 3、`WSPairDst` 1（成对对照按库展开共 28 次））。`wsStorage.zip`：97 个 worksheet、4 个 viewsheet、32 个逻辑模型、13 个数据源；`dbmatrix-storage.zip` 是 zip 生成链的输出（176 个 worksheet），`wsStorage.zip` 由它去掉 dbmatrix 专用的 79 个 `DB/` worksheet 得到（`ws_dbmatrix_split.py`）。实际运行范围（去掉 Linux 上跳过的 `InRange_Spec` 和 2 个 `@Ignore`）：ws 47 个 worksheet、578 张可见表；dbmatrix 30 个 worksheet、1922 张，另加成对对照的 49 个 worksheet、3452 张表（`WSPair_Spec` 按库拼接 worksheet 名，`ws_scan.py` 不计入）。下面的覆盖矩阵和统计是评估时的口径（42 个 worksheet、470 张表，不含后来加入运行的 `suquery_execute`、`specialChar`、`DB/setOperation`、`DB/fullOuterJoin`、`DB/statAggregate`、`DB/dateGroup`、`DB/maxRows`、`DB/nonEquiJoin`、`DB/stringCompare`、`DB/stringOps`、`DB/postCondition`、`DB/dateInRolling`、`DB/clickhouseSamples`、`DB/h2Samples`，以及 8b 的 7 个、G12 的 6 个、方言执行检查的 8 个）。
 
 **覆盖矩阵**（CI 范围 470 张可见表，单元格为"表数（worksheet 数）"，来自 `ws_scan.py inventory`）：
 
@@ -137,8 +137,8 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 1. 集合运算：全部下推（Oracle、PostgreSQL）、只有 union 下推（MySQL、SQL Server）、都不下推（Informix、Derby）各取 union 和 minus。**样板已做**（见下）。
 2. full outer join：内存回退（MySQL、Derby、H2）对下推（Oracle、SQL Server、DB2、PostgreSQL）。**样板已做**（见下）。
 3. 统计聚合：有函数名（Oracle、MySQL、SQL Server）对没有（DB2、PostgreSQL 等）。**样板已做**（见下）。
-4. 日期分组：补 SQL Server、PostgreSQL；Informix、Derby、ClickHouse、H2 各取一个。**样板已做**（见下；ClickHouse 另做在 `DB/clickhouseSamples`，H2 未做。Informix 走 worksheet 能读；只是直接用 JDBC 读结果集会报 `NoClassDefFoundError: org/bson/BSONObject`：驱动 `jdbc-4.50.7.1.jar` 引用 MongoDB 的 BSON 库，插件包和 datatest 类路径都没有带）。
-5. max rows：支持的库对 Informix、ClickHouse、H2。**样板已做**（见下；ClickHouse 另做在 `DB/clickhouseSamples`，H2 未做）。
+4. 日期分组：补 SQL Server、PostgreSQL；Informix、Derby、ClickHouse、H2 各取一个。**样板已做**（见下；ClickHouse 另做在 `DB/clickhouseSamples`；H2 在 `DB/h2Samples`（`WSMultiDB_Spec.h2Samples`，数据源 Access，H2 自带的 ORDERS 120 行、CUSTOMERS 20 行，不是服务器库的数据）：`sqlhelper.xml` 没有声明 h2 的日期函数，分组在内存做，结果等于内存定义；maxrows 对 h2 不支持，排序和限行在内存做，与 join 时每次结果相同；各表与 JDBC 读出的数据独立计算一致。Informix 走 worksheet 能读；只是直接用 JDBC 读结果集会报 `NoClassDefFoundError: org/bson/BSONObject`：驱动 `jdbc-4.50.7.1.jar` 引用 MongoDB 的 BSON 库，插件包和 datatest 类路径都没有带）。
+5. max rows：支持的库对 Informix、ClickHouse、H2。**样板已做**（见下；ClickHouse 另做在 `DB/clickhouseSamples`，H2 在 `DB/h2Samples`，见上一项）。
 
 **G11 样板（`WSMultiDB_Spec.setOperation`（dbmatrix）、`fullOuterJoin`、`statAggregate`、`dateGroup`、`maxRows`，worksheet `DB/setOperation`、`DB/fullOuterJoin`、`DB/statAggregate`、`DB/dateGroup`、`DB/maxRows`）：** 覆盖 Oracle、PostgreSQL、MySQL、SQL Server、Derby、Informix，统计聚合、日期分组、max rows 另含 DB2，每库一组表，打开 `exportMergePlan`。用例按 SQL 语义里容易做错的地方设计，不只照产品现有的处理：
 - 集合运算，CUSTOMERS：A（STATE 属于 NJ、NY、CA，14 行）、B（NY、TX，8 行），union 去重 18 行，minus 10 行。
@@ -342,7 +342,7 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 | 执行路径（G5） | `exportMergePlan` 写 `<表名>.plan.txt` 并纳入基线 | `checkMergeable CM1`、`CM2`，`merge CM1`～`CM8` 已完成；G11、8b、G12、方言执行检查、成对对照的用例也记录；其余早期用例未打开 |
 | 运行时取数（G6） | 基类支持 `RUNTIME_MODE` | 暂缓 |
 | 薄弱格子（G8） | 新建小 worksheet：`>=` join、date in、LIKE/starting with、Rotated/Unpivot/Concatenated 后置条件、ClickHouse | 已做，见下（ClickHouse 在 `DB/clickhouseSamples`） |
-| 各库差异（G11） | 每类代表场景在各库建小 worksheet，基线带 plan，按库分表 | 5 类样板已完成（Oracle、PostgreSQL、MySQL、SQL Server、Derby、Informix，后三类含 DB2）；ClickHouse 另做在 `DB/clickhouseSamples`；H2 未做；推广范围待定 |
+| 各库差异（G11） | 每类代表场景在各库建小 worksheet，基线带 plan，按库分表 | 5 类样板已完成（Oracle、PostgreSQL、MySQL、SQL Server、Derby、Informix，后三类含 DB2）；ClickHouse 另做在 `DB/clickhouseSamples`，H2 的日期分组和 max rows 在 `DB/h2Samples`；推广范围待定 |
 | 功能面零覆盖（G12） | 用户能建的项补下推与内存成对的小 worksheet | 已完成，见下 |
 | 未运行的 worksheet（G9） | 核对后补用例 | 已完成，见下 |
 

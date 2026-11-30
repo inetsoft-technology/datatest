@@ -1,0 +1,7 @@
+The data size(row x col) is:(6 x 3)
+CUSTOMER_ID, CUSTOMER_ID_1, STATE
+16, 16, FL
+17, 17, TX
+18, 18, FL
+19, 19, PA
+20, 20, NY

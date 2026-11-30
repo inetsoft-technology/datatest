@@ -155,7 +155,7 @@ git checkout -- docker/src/test/resources/H2Data/
 
 #### 3. dbmatrix Module: Every Test Database, Run by Hand
 
-`dbmatrix` runs the same scenarios on every test database server (Oracle, MySQL, Derby, PostgreSQL, SQL Server, DB2, Informix, and ClickHouse for its own samples) and compares the result pushed down to SQL with the same operation computed in memory. Today it holds worksheet specs (`WSMultiDB_Spec`: cross-database samples and dialect checks; `WSPair_Spec`, `WSPairDst_Spec`: pushed / in-memory pairs). Viewsheet specs for the same comparison will be added here. The cases and test points (case × database, column type × operator) are listed in `dbmatrix/README.md`; update it when cases change.
+`dbmatrix` runs the same scenarios on every test database server (Oracle, MySQL, Derby, PostgreSQL, SQL Server, DB2, Informix, and ClickHouse and H2 for their own samples) and compares the result pushed down to SQL with the same operation computed in memory. Today it holds worksheet specs (`WSMultiDB_Spec`: cross-database samples and dialect checks; `WSPair_Spec`, `WSPairDst_Spec`: pushed / in-memory pairs). Viewsheet specs for the same comparison will be added here. The cases and test points (case × database, column type × operator) are listed in `dbmatrix/README.md`; update it when cases change.
 
 It is slow (more than an hour) and needs all database servers, so it is not part of the default build (`mvnw test` without `-Pdbmatrix` does not build it) and its GitHub workflow (`DBMatrix Module Tests`, `test-dbmatrix.yml`) only runs when started by hand. Run it:
 

@@ -1,0 +1,5 @@
+The data size(row x col) is:(4 x 4)
+CUSTOMER_ID, ORDERNO, CUSTOMER_ID_1, STATE
+18, 5, 18, FL
+19, 5, 19, PA
+20, 7, 20, NY

@@ -236,6 +236,25 @@ class WSMultiDB_Spec extends Specification {
       wstest.compareData(null)
    }
 
+   def 'h2Samples' () {
+      caseName =  specificationContext.currentIteration.name
+      wstest = new WorksheetTest(caseName)
+      wstest.exportMergePlan = true
+      // H2 (data source Access, datacomposition: ORDERS ORDERNO 1-120, CUSTOMERS 1-20; not the server databases' data),
+      // the G11 date grouping and max rows cases; every table matches a computation from the rows read with JDBC.
+      // sqlhelper.xml declares no date functions for h2, so H2_<option> groups in memory like H2_<option>NoSQL (plan:
+      // group by false) and gives the in-memory values: WeekOfYear with Sunday weeks, the week of January 1 is week 1.
+      // maxrows is unsupported for h2: top (ORDERNO descending, max 5 -> 116-120), distinct (CUSTOMER_ID descending,
+      // max 5 -> 16-20) and groupSort (Count by CUSTOMER_ID descending, max 3 -> 18, 19, 20) sort and cut in memory
+      // (plan: sort false); groupMem (Mode, never SQL) keeps groups 1, 2, 3. The joins with CUSTOMERS run in memory and
+      // keep the same rows from run to run.
+      // Worksheet from ws_h2_gen.py. Reading rewrites the H2 file: git checkout -- docker/src/test/resources/H2Data/
+      wstest.executeWS('1^2^__NULL__^DB/h2Samples', null, null)
+
+      expect:
+      wstest.compareData(null)
+   }
+
    // ws.md section 8b: database semantics that can differ between databases, or between SQL and memory.
    // Worksheets from .claude/workflow-shared/datatest-gap/ws_8b_gen.py; tables whose query fails are left out
    // there (LEFT_OUT, with the bug numbers).
