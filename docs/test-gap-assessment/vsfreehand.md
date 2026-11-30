@@ -144,7 +144,7 @@
 | 收紧 `allowedDiff`（G21） | 已做：按列声明（`cols`/`todoCols`），见 probe 文档 §6 | 名单内组件的其余列必须一致 | — |
 | 转换来源扩展（G7） | 新建 vs（3–5 个）：以另一个 vs 组件为源、`sortOthersLast=false`、外层维度带 Others 的 TopN、Mode/Variance/StandardDeviation/Product/NthSmallest/PthPercentile/Correlation、百分比四种组合（Java 已做）、空布局 | 转换后数据与原组件一致（用 `checkConvert`） | G21 已收紧；Java 的 `CalcTableVSAQueryPathAgreementTest` 已覆盖百分比和 TopN 总计两条路径的对照 |
 | 选择/刷选交互（G6） | 对 `CM11_1_1`、`CM11_1_2` 用图表刷选事件（`brushOnChart`）刷选再导出 | 刷选后 Crosstab 和它上面的 Freehand 表都刷新，取消刷选后回到原样（已做：`Interaction_Spec`，无基线，期望值从同状态的 Crosstab 读出，结论：刷新正确） | `ActionEventsUtil` 只建打开事件，选择列表/选择树的选择事件 datatest 没有实现（`RuntimeViewsheetResource` 只有图表刷选和 Show Details），需要时要先在 commons 里实现 |
-| 清理孤儿与 ignore（G8） | 4 个孤儿 vs 已删除（2026-11-27）；`VSScriptEffect` 按 Bug #58711 重新设计；`CroTable2` 的 sleep 已去掉（2026-11-27） | 孤儿场景被测到；CroTable2 不再因机器速度失败 | — |
+| 清理孤儿与 ignore（G8） | 4 个孤儿 vs 已删除（2026-11-27）；`VSScriptEffect` 已放开（Bug #58711 已在 13.6 修复，用例能跑；`Crosstab1` 有 5 行差异登记为 `todoCols`，原因未分析，2026-11-30）；`CroTable2` 的 sleep 已去掉（2026-11-27） | 孤儿场景被测到；CroTable2 不再因机器速度失败 | — |
 | 数据源扩展（G9） | cube/OLAP 源；pageAfter | 取值与分页 | Freehand over cube 是否支持未验证 |
 | 函数面（G19） | 新建 vs（3–5 个）：统计类、取值类、双列类、脚本控制流（if/var/空值/除零）、`q2[...]` | 各函数在 Freehand 的取值；期望值在单测里手算，这里只比接线 | 依赖 G1 的 TXT 基线 |
 | 特殊列（G20） | 新建 vs（3–4 个）：Aggregate/默认类型 calcfield，返回 string/number/date，分别作分组、汇总、明细；日期型 calcfield 分组；同样的交叉表做转换 | calcfield 取值；先/后聚合时机 | 依赖 `checkConvert` |
@@ -201,7 +201,8 @@
 - 抽查（独立重算，数据内嵌在资产里的用例）：`Freehand_manual`、`Rank4`、`FScript3` 共 5 个文件数值全部一致；其余基线只验证了稳定性，数值未独立核对。`Rank4/Crosstab1` 中 NJ、PA、FL 的 Sum(customer_id) 并列为 16，基线取 FL、NJ，并列时选谁没有规则，换版本可能变。
 - 生成基线：`update.baseline` 只在 `DcViewsheetTest` 实现，这两个 spec 不识别。先跑一遍两个 spec（数据库可达时约 5 分钟，会因缺基线和 PNG 像素差异失败），再把 `vsothers/target/test-classes/exportData/vsfreehand/<Spec>/<用例>/*.txt` 拷到 `src/test/resources/expectData/vsfreehand/` 对应位置（只拷缺的），审阅后提交。数据库必须可达：hosts 里 `mysql_server`、`db2_server` 等要指向能连的机器，否则每个用例卡十几分钟。PNG 本机有像素差异，CI 失败后再替换。
 - 有图表的 vs，`executeVS` 还会导出 `ChartN.png/txt`，`compareImage(null)` 会把图表 PNG 纳入而失败，应写 `compareImage([vs 名] as String[])`；不要在本机用 `-Dupdate.baseline.png=true` 生成图表 PNG 基线。
-- 待作者确认：`FSTopNTotal/Crosstab1` 的 `Total` 行是 2651，显示的三个州合计 2043，因为单元格公式 `sum(data['customer_id@reseller:$reseller'])` 不受州 TopN 限定。若意图是只汇总显示的州，改公式，基线随之更新。
+- `FSTopNTotal`：#82408 已定总计只算显示的组，修复只作用于最外层 Top N。本 vs 的 `FreehandTable1`（脚本路径）因此变为只算显示的年份（Total 行 1343，Grand Total 6923），而 `Crosstab1`、`FreehandTable2` 仍是全部数据（2651、12762），`Crosstab2` 是另一种口径；修复前三者一致。已提 #82564 问开发，`FSTopNTotal/FreehandTable1.txt` 基线等回复后再更新，本机跑该用例会因此失败。
+- 2026-11-30 在 main 85571acb0b 上重跑 vsfreehand 四个 spec（`Interaction_Spec` 全过）：TXT 基线 230 个中 219 个不变；10 个按开发决定更新，其余 1 个即上面的 `FSTopNTotal/FreehandTable1`。8 个文件是空交叉格的百分比由 `0%` 变为空白（#82479，共 99 格，逐格核对只有这一种变化）；`Freehand_Spec/Rank2/FreehandTable1`（534→205、504→186）和 `FreeLayout2/FreehandTable1`（630→528）的总计只算显示的组（#82408，528 恰为 180+105+97+90+56）。PNG 基线本机仍不一致，没动。
 
 ### 计算字段（G20）
 

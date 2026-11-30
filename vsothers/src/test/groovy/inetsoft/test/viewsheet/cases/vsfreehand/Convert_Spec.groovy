@@ -1,7 +1,6 @@
 package inetsoft.test.viewsheet.cases.vsfreehand
 
 import inetsoft.test.modules.VSCalcTest
-import spock.lang.Ignore
 import spock.lang.IgnoreRest
 import spock.lang.Specification
 
@@ -37,7 +36,7 @@ class Convert_Spec extends Specification {
       vsCalcTest = new VSCalcTest('1^128^__NULL__^ConvertToCalc/Crosstabs/CroTable2', caseName)
       vsCalcTest.exportAsPNG(null, null)
       vsCalcTest.checkConvert(null, [
-         'Crosstab1': [reason: 'TODO T4 / #82464, see vsfreehand-g2-convert-probe.md section 7: row count differs',
+         'Crosstab1': [reason: 'the source crosstab already shows one-row groups and the conversion expands every member (#82464, Rejected by development: not a conversion defect); row count differs',
             rows: '13 -> 22'],
          'Crosstab2': [reason: 'range group label and date format differ after the conversion (product design, cols); TODO: NthLarge and We_Ave values differ, see vsfreehand-g2-convert-probe.md section 7 (G21)',
             cols: [1, 2], todoCols: [3, 4]]
@@ -200,7 +199,7 @@ class Convert_Spec extends Specification {
       vsCalcTest = new VSCalcTest('1^128^__NULL__^ConvertToCalc/Crosstabs/CroTable3', caseName)
       vsCalcTest.exportAsPNG(null, null)
       vsCalcTest.checkConvert(null, [
-         'Crosstab1': [reason: 'aggregate formula none shows the label \'Aggregate\' after the conversion (product design); the row count change is TODO T4 / #82464, see vsfreehand-g2-convert-probe.md section 7',
+         'Crosstab1': [reason: 'aggregate formula none shows the label \'Aggregate\' after the conversion (product design); the row count change is the expansion of the one-row groups (#82464, Rejected by development: not a conversion defect)',
             rows: '8 -> 17']
       ])
 
@@ -273,10 +272,10 @@ class Convert_Spec extends Specification {
       vsCalcTest.exportAsPNG(null, null)
       vsCalcTest.checkConvert(null, [
          // every column is a todoCol, so only the row and column count (9 -> 9, stable in six
-         // runs) are checked for Crosstab1; no cell is, until #82463 is answered
-         'Crosstab1': [reason: 'TODO T4 / #82463, see vsfreehand-g2-convert-probe.md section 7: the row count is the same, but the year order, the Top N orderno, the Others split and the Grand Total row differ',
+         // runs) are checked for Crosstab1; no cell is: #82463 was Rejected (the binding is regenerated)
+         'Crosstab1': [reason: '#82463, Rejected by development (after the conversion the binding is regenerated, a different binding is expected): the row count is the same, but the year order, the Top N orderno, the Others split and the Grand Total row differ',
             todoCols: [0, 1, 2, 3, 4, 5, 6]],
-         'Crosstab2': [reason: 'calculator is cleared by the conversion (product design, col 4); the change of % of total by row is TODO T2 / #82462, see vsfreehand-g2-convert-probe.md section 7 (col 3)',
+         'Crosstab2': [reason: 'calculator is cleared by the conversion (product design, col 4); the change of % of total by row is TODO T2 / #82462 (development decided: the percentages must stay the same, or the conversion tells the user; not implemented yet), see vsfreehand-g2-convert-probe.md section 7 (col 3)',
             cols: [4], todoCols: [3]]
       ])
 
@@ -313,15 +312,16 @@ class Convert_Spec extends Specification {
 
    /**
     * test script effect
-    * Bug #58711
-    * redesign the case, it need to simple and delete chart component
+    * Bug #58711 (the NPE when converting a crosstab of a viewsheet with scripts is fixed, the case runs again)
     */
-   @Ignore
    def 'VSScriptEffect'() {
       caseName = specificationContext.currentIteration.name
       vsCalcTest = new VSCalcTest('1^128^__NULL__^ConvertToCalc/VSScriptEffect', caseName)
       vsCalcTest.exportAsPNG(null, null)
-      vsCalcTest.checkConvert(null)
+      vsCalcTest.checkConvert(null, [
+         'Crosstab1': [reason: 'TODO probe B4, see vsfreehand-g2-convert-probe.md section 7: 5 of 4132 rows differ (two rows get the same value, one value moves to another column), cause not analysed',
+            todoCols: [11, 20, 21]]
+      ])
 
       expect:
       vsCalcTest.compareImage(null)

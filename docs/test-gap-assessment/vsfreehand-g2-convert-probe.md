@@ -78,7 +78,7 @@ cat vsothers/target/g2_convert_probe.txt
 | B3 | CTable1 / TableView3 | 15 行→16 行（首行相同） |
 | B3 | ETable1 / TableView1、TableView3 | 701 行→51 行，首行也不同（源 `2022-02-22…`，转换后 `2022-01-01…`） |
 | B4 | CroTable8 / Crosstab2 | `% of total by row` 1%→3%，随后 Sum 列 4.00→3.00、5.00→1.00 |
-| B4 | VSScriptEffect / Crosstab1 | 4132 行里 5 行合计值不同（如 `-14505394.33` vs `-14973647.66`）；对应用例 `@Ignore`（Bug #58711） |
+| B4 | VSScriptEffect / Crosstab1 | 4132 行里 5 行合计值不同（如 `-14505394.33` vs `-14973647.66`）；用例已放开（2026-11-30，Bug #58711 已修），差异登记在 `allowedDiff` 的 `todoCols` [11, 20, 21] |
 
 **C. 行数不同，无法逐行对齐：** CroTable2 / Crosstab1（13→22）、CroTable3 / Crosstab1（8→17，同属 B1）、CroTable8 / Crosstab1（9→12）。
 
@@ -113,7 +113,7 @@ cat vsothers/target/g2_convert_probe.txt
 - **维护：** 处理完 TODO 后把组件从 `allowedDiff` 删掉；组件已与源一致但还在名单里时，运行会在 stderr 打印 `no longer differs from its source, remove it from allowedDiff`。
 - **不需要基线：** 期望值是转换前组件自己的输出，不涉及 PNG，本机和 CI 渲染差异不影响。
 - **产出文件：** 每个组件的 `<名>_src.txt`（转换前）、`<名>_calc.txt`（转换后）写在该用例的导出目录。
-- **验证：** 本机运行 `Convert_Spec`，没有数据检查造成的失败（失败的只有本机 PNG 差异 17 个和 `CroTable2` 超时 1 个，`VSScriptEffect` 被忽略）；反向验证：去掉 `DrillCroTable1` 的名单后该用例因数据差异失败，列出 3 个组件的行/列数变化。
+- **验证：** 本机运行 `Convert_Spec`，没有数据检查造成的失败（失败的只有本机 PNG 差异 17 个和 `CroTable2` 超时 1 个，`VSScriptEffect` 当时被忽略，2026-11-30 已放开，数据检查通过）；反向验证：去掉 `DrillCroTable1` 的名单后该用例因数据差异失败，列出 3 个组件的行/列数变化。
 - **局限：** 只对现有 19 个 vs 的形态有效；特殊字符列名、预聚合列名需要新建 vs（G10、G11）。`CroTable2` 的 `Thread.sleep(70000)` 和 `@Timeout` 已去掉（2026-11-27，实测无作用，见 vsfreehand.md §6）。
 
 ## 7. TODO（待处理；完成后把组件从 `allowedDiff` 删除并转成断言）
@@ -144,7 +144,7 @@ cat vsothers/target/g2_convert_probe.txt
 
 ### T3 合计值 5 行不同
 
-涉及：`VSScriptEffect/Crosstab1`。对应用例 `@Ignore`（Bug #58711），随用例重新设计一起处理。
+涉及：`VSScriptEffect/Crosstab1`。Bug #58711（转换时 NPE）已在 13.6 修复，用例 2026-11-30 放开并能跑；4132 行里仍是 5 行不同（c11 两行得到同一个值 `-14973647.66`，c20/c21 一行的值错位），登记为 `todoCols` [11, 20, 21]，原因未分析（可能与计算器被清除有关，未核实）。
 
 ### T4 行数不同、尚未归类
 
