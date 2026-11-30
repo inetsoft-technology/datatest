@@ -71,9 +71,10 @@ class WSProperty_Spec extends Specification {
    }
 
    def 'property_formula.avg.keep.type' () {
-      // G12: the tables of WSData_Spec.avgInteger (Average of an INTEGER by STATE, NJ 16.1667) in their own worksheet,
-      // so no result cached under the default is reused. In memory the Average now keeps the integer type (16), as
-      // SQL Server, DB2 and Derby do pushed; Oracle, MySQL, PostgreSQL, Informix return the fraction pushed.
+      // G12: the tables of avgInteger (dbmatrix module, WSMultiDB_Spec; Average of an INTEGER by STATE, NJ 16.1667)
+      // in their own worksheet, so no result cached under the default is reused. In memory the Average now keeps the
+      // integer type (16), as SQL Server, DB2 and Derby do pushed; Oracle, MySQL, PostgreSQL, Informix return the
+      // fraction pushed.
       def properties = ["formula.avg.keep.type":"true"]
       wstest = new WorksheetTest('property_formula.avg.keep.type')
       wstest.exportMergePlan = true

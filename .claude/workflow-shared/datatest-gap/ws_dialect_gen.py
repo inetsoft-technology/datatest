@@ -1,10 +1,10 @@
 """Add the dialect execution check worksheets to the ws storage zip: DB/dialectSetOps, DB/dialectJoins, DB/dialectJoins2,
-DB/dialectOrderBy, DB/dialectGroupBy, DB/dialectDates, DB/dialectTimestamps, DB/dialectTimes (used by the WSData_Spec cases of the same names; see
+DB/dialectOrderBy, DB/dialectGroupBy, DB/dialectDates, DB/dialectTimestamps, DB/dialectTimes (used by the dbmatrix WSMultiDB_Spec cases of the same names; see
 docs/test-gap-assessment/ws.md, section 8).
 
 usage: python ws_dialect_gen.py <src.zip> <dst.zip>
        src = the output of ws_g12_gen.py (the step before this one in the zip chain, see the README),
-       dst = the zip to write. After replacing ws/src/test/resources/config/wsStorage.zip run ./mvnw clean -pl ws.
+       dst = the zip to write. The end of the zip chain (README) gives the dbmatrix and ws storage zips.
 
 Every SQL operation sqlhelper.xml (and the helpers' code) declares for a database gets a small table that uses it,
 on Oracle, MySQL, Derby, PostgreSQL, SQL Server, DB2 and Informix. Each table <case>_<db> has a twin <case>Mem_<db>

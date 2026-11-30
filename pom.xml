@@ -348,4 +348,15 @@
         <module>tabular</module>
         <module>mv</module>
     </modules>
+
+    <profiles>
+        <!-- dbmatrix: the same scenarios on every test database (slow, needs all database servers); not in the
+             default build, run with -Pdbmatrix. When to run it: see README.md. -->
+        <profile>
+            <id>dbmatrix</id>
+            <modules>
+                <module>dbmatrix</module>
+            </modules>
+        </profile>
+    </profiles>
 </project>

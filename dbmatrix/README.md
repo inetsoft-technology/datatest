@@ -1,0 +1,125 @@
+# dbmatrix 模块：用例与测试点
+
+同一场景在每个测试库上执行，比较**下推到 SQL** 与**内存计算**的结果。何时运行、怎么运行见根目录 `README.md` 的 "dbmatrix Module"。现在只有 worksheet 用例；viewsheet 的下推与内存对照（`docs/test-gap-assessment/vs-pushdown-plan.md`）以后也放在这里，共用 `dbmatrix-storage.zip` 里 `DB/` 下的 worksheet 和数据源。
+
+库：Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix（7 个服务器库），ClickHouse 只有 `clickhouseSamples`。
+
+## 1. 两种比对方式
+
+| spec | 怎么建表 | 怎么判定 |
+|---|---|---|
+| `WSMultiDB_Spec`（29 个用例） | 每个库一组表 `<库>_<场景>`；多数场景配一张内存版 `<场景>Mem` / `NoSQL` / `Js`（条件或分组放在脚本表达式副本上，join、集合运算关闭合并） | 每张表一个基线，另有 `.plan.txt` 记录是否下推（`exportMergePlan`）；基线按 SQL 语义独立核对过，已知错误的结果保留现状并在用例注释里写 bug 号 |
+| `WSPair_Spec`（3 个用例 × 7 个库）、`WSPairDst_Spec`（1 个用例 × 7 个库，夏令时） | 每个条件两张表，行相同：`<条件>_<库>` 下推；`<条件>Mem_<库>` 把条件与永不为真的隐藏脚本列条件 OR 起来，整组留在内存 | 用例自己逐对比较：结果必须相同，除非在 `ALLOWED` 里写明原因（bug 号或数据库规则）；白名单里的条目不再有差异时也算失败。每个库一个 `summary.txt` 基线（每对保留的行、是否真的走 SQL） |
+
+## 2. 用例 × 库
+
+✓ 表示该库有表；空白表示没有该库的表（见备注）。
+
+| 用例 | Oracle | MySQL | Derby | PostgreSQL | SQL Server | DB2 | Informix | 来源 |
+|---|---|---|---|---|---|---|---|---|
+| setOperation | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | G11 |
+| fullOuterJoin | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | G11 |
+| statAggregate | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G11 |
+| dateGroup | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G11 |
+| maxRows | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G11 |
+| nonEquiJoin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G8 |
+| stringCompare | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G8 |
+| stringOps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G8 |
+| postCondition | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G8 |
+| crossSourceJoin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8b |
+| bigNumbers | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8b |
+| nullSemantics | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8b |
+| caseGrouping | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8b |
+| numericEdge | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8b |
+| hourGroup | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8b |
+| variableCache | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8b |
+| variableTypes / variableTypes2 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G12（前 4 库 / 后 3 库，单个 worksheet 不超过 3 分钟） |
+| subqueryConditions | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G12 |
+| avgInteger | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G12 |
+| dialectSetOps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
+| dialectJoins / dialectJoins2 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言（前 4 库 / 后 3 库） |
+| dialectOrderBy | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
+| dialectGroupBy | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
+| dialectDates | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
+| dialectTimestamps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
+| dialectTimes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
+| WSPair_Spec pairDates / pairNumbers / pairStrings，WSPairDst_Spec pairDst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 成对对照 |
+| clickhouseSamples | 只有 ClickHouse（`default.base_type`） |  |  |  |  |  |  | G8、G11 |
+
+DB2 的集合运算和 full join 还没有样板。来源一栏对应 `docs/test-gap-assessment/ws.md` 的 G8、G11、G12、8b 和第 8 节（方言执行检查、成对对照）。
+
+## 3. WSMultiDB_Spec 用例 × 测试点
+
+"已知差异"只列基线里保留的、下推与内存或各库之间的不同：bug 号是产品缺陷，"规则"是数据库自身的行为。
+
+| 用例 | 测试点 | 已知差异 |
+|---|---|---|
+| setOperation | union（distinct）、minus；两边都有 NULL 时集合运算把 NULL 视为相等并去重；记录各库是否下推 | — |
+| fullOuterJoin | NULL 键不匹配；重复键（36 行不能被去重）；join 后再加条件；MySQL、Derby 没有 FULL JOIN 时走内存 | — |
+| statAggregate | Sum、Avg、Count 忽略 NULL；全 NULL 组；样本方差、标准差（一个值为 0，#80342）；相关系数；Median、Mode 使整组聚合走内存 | DB2 整数列 Avg 下推为整数（规则，同 #76921） |
+| dateGroup | WeekOfYear、DayOfWeek、Week、Quarter，下推与脚本列副本（内存）对照，15 个跨年日期 | #82200 WeekOfYear 各库 SQL 与内存不同 |
+| maxRows | 带排序的 max rows、distinct + max rows、分组排序 + max rows、内存分组；作为子查询被 join 时的行限制 | 不排序的分组 + max rows 不放（保留哪些组由数据库决定，#80446） |
+| nonEquiJoin | `>=` join：并列值；BIGINT 对小数；数字对字符串；大小写 | #82263 Long 对小数按 long 比较；#82264 不同类型时比较器忽略条件；大小写按库排序规则（#78887、#79386 文档） |
+| stringCompare | =、starting with、contains、like 的大小写；尾部空格 | 大小写、尾部空格按库规则，内存不区分大小写、保留尾部空格（文档） |
+| stringOps | like 中的反斜杠、`[...]`；starting with 中的 `_`；数字、日期列上的 starting with / contains；`''` 是否为 NULL | #82270 数字、日期列上的 starting with（已修，待新构建验证）；Oracle 把 `''` 存为 NULL（规则）。#82271（`\`、`[`）和 #82491（数字列上的非数字值）已修，现在两条路径都不返回行 |
+| postCondition | union 后分组，Sum 上的 post condition（HAVING）；union 在一边内部也去重 | — |
+| crossSourceJoin | 跨两个库的等值 join（总在内存），键在两边读成不同 Java 类型（NUMBER/INT/DOUBLE，DATE/TIMESTAMP） | — |
+| bigNumbers | 2^53 以上的值：分组、等值条件、两次相等、join 后分组、Mode | #82378 内存把 BigDecimal 当 double 比较；#82381 SQL 表达式分组加 Mode 把 SQL 当 JavaScript 执行 |
+| nullSemantics | 取反条件（<>、not one of、not between）排除 NULL；NULL 在排序里的位置 + max rows | NULL 排在前还是后由库决定（规则） |
+| caseGrouping | 大小写不同、带尾部空格的值：分组、distinct，下推与内存 | #82382 内存分组不区分大小写而 distinct 区分（文档待定） |
+| numericEdge | REAL 列等值；INT 求和溢出 | DB2 REAL 对 DOUBLE 不匹配（规则）；#82390 下推求和溢出（SQL Server、DB2、Derby） |
+| hourGroup | Hour、HourOfDay 分组，下推与内存（无时区偏移） | — |
+| variableCache | 同一变量换值重复执行，LIVE 结果不能复用旧值的缓存 | — |
+| variableTypes / variableTypes2 | 变量对话框提供的各种类型（Integer、Short、Byte、Long、Double、String、Float、多值、无值）作为条件值 | #82410 Float 变量在内存不匹配；#82378 |
+| subqueryConditions | in / not in 含 NULL 的子查询；相关子查询；`>` 单行 NULL 子查询；`>` 多行子查询 | #82411 多行子查询下推被拒（只放内存版） |
+| avgInteger | 整数列 Avg，下推与内存 | SQL Server、DB2 下推为整数（规则，#76921）；`formula.avg.keep.type` 见 ws 模块 `WSProperty_Spec` |
+| dialectSetOps | `sqlhelper.xml` 声明的 union、union all、intersect、minus，含重复值和 NULL | — |
+| dialectJoins / dialectJoins2 | 各种 join 类型，重复键；NULL 键的 inner、left、full join | — |
+| dialectOrderBy | 按隐藏列排序、distinct + 排序、分组按组或按计数排序，配 max rows | — |
+| dialectGroupBy | SQL 表达式分组（LOWER）；一个查询里两个 DistinctCount | — |
+| dialectDates | DATE 列上的各日期级别 | #82200 |
+| dialectTimestamps | TIMESTAMP 列上的各日期级别 | #82200 |
+| dialectTimes | TIMESTAMP 列上的各时间级别 | — |
+| clickhouseSamples | G8、G11 中在 ClickHouse 上不同的场景：大小写、通配符、尾部空格、空串、`>=` join、full join、集合运算、统计、top | #82263、#82264；#82307 协方差 SQL 被 ClickHouse 拒绝（该表不放） |
+
+## 4. WSPair_Spec、WSPairDst_Spec 列类型 × 运算符
+
+列由 SQL CASE 在 PRODUCT_ID 1-11 上造值（12-25 为 NULL），另有真实列。每个运算符同时测取反（`<条件>Not`）。✓ 表示有这一对。条件值不带毫秒（条件对话框没有毫秒）。各列取值的完整说明在 `ws_pair_gen.py` 开头。
+
+| 列（前缀） | = | one of | < | <= | > | >= | between | is null | starting with | contains | like | 额外取值 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| TIMESTAMP（ts） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | 闰日、跨日跨年、带毫秒的值；条件值 23:59:59 对 23:59:59.997（tsEqMs） |
+| DATE（dt） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| TIME（tm，Oracle 无 TIME 类型，不测） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | 毫秒（库保留时） |
+| 真实 PRODUCE_DATETIME（pdt） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
+| 真实 PRODUCE_DATE（pd） | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |  |  |  |
+| INTEGER（int） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | 0、负数、重复值、±2147483647（intEqMax） |
+| DECIMAL(12,4)（dec） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | 2.5 与 2.5000、1 与 1.0000（decEqOne）、12345678.9999（decEqBig） |
+| BIGINT 约 2^53（big） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | 2^63 - 1（bigEqMax） |
+| REAL（rl；MySQL 为 DOUBLE） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | 0.5 精确，0.1（rlEqInexact）、0.15 不精确，1E10 |
+| 真实 CATEGORY_ID（cat） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
+| VARCHAR(20)（vs） | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ | 大小写、前后空格、`''`、文本 `'null'`、`%` 与 `_`、O'Brien |
+| CHAR(5)（ch；MySQL 为 VARCHAR） | ✓ | ✓ | ✓ |  | ✓ |  |  | ✓ | ✓ |  | ✓ | 补齐空格、大小写、前导空格 |
+| 真实 DESCRIPTION（desc） |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | ✓ |  |
+| 布尔（bl；Oracle 为 NUMBER(1)，SQL Server 为 BIT；DB2 上 CASE 返回 TRUE/FALSE 会失败，不测） | ✓（true/false） |  |  |  |  |  |  | ✓ |  |  |  |  |
+| 夏令时 TIMESTAMP（ds，JVM 时区 America/New_York） | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ |  |  |  |  | 跳过的一小时（dsEqGap）、重复的一小时（dsEqDup） |
+
+`ALLOWED` 中的差异（原因写在 `WSPair_Spec.allowed()`）：
+
+| 原因 | 涉及 |
+|---|---|
+| #82270 日期、数字列上的 starting with（已修，待验证） | pdSw、pdtSw、tmSw、tsSw、dtSw、catSw、intSw |
+| #82547 内存 is null 也匹配空串（待开发决定） | vsNull（Oracle 以外） |
+| #82548 内存里 CHAR 带补齐空格比较（已修，待验证） | chEq、chOneOf、chLike、chLt、chGt |
+| #82579 夏令时跳过的一小时被移后一小时（待开发决定） | dsEqGap、dsOneOf、dsLt、dsGt |
+| #78887 / #79386 内存不区分大小写，下推按库排序规则（文档） | vs 的比较和匹配、chSw、descLike 等 |
+| 数据库规则：尾部空格（Derby、DB2、Informix、SQL Server）、PostgreSQL en_US 排序、DB2 REAL 按 DOUBLE 比较、MySQL TIME(3) 按文本比较 | 见 `allowed()` |
+| 驱动规则：测试用的 MySQL Connector/J 5.1 读 TIME(3) 丢毫秒 | tmEq、tmOneOf |
+
+## 5. 维护
+
+- worksheet 由 `.claude/workflow-shared/datatest-gap/` 的生成脚本写进 zip（生成链见该目录 README）：链的输出就是 `src/test/resources/config/dbmatrix-storage.zip`，再用 `ws_dbmatrix_split.py` 得到 ws 模块的 `wsStorage.zip`。改过 zip 要先 `./mvnw clean -Pdbmatrix -pl dbmatrix`。
+- 每个 spec 在新的 JVM 里运行（pom 里 `reuseForks=false`）：`WSPairDst_Spec` 把 JVM 时区设成 America/New_York，必须在该 JVM 读任何数据库日期之前设置；中途切换时，之前创建的对象保留旧时区，下推条件会整体偏移，所以不能和其他用例共用 JVM。
+- 单个运行时 worksheet 要在 3 分钟内跑完（测试不发心跳），所以有的场景拆成两个 worksheet（`variableTypes2`、`dialectJoins2`，成对对照每类两个）。
+- bug 修复后：`WSMultiDB_Spec` 更新对应基线和用例注释；`WSPair_Spec` 删掉 `ALLOWED` 的条目并更新 `summary.txt`。同时更新本文件第 3、4 节。
+- 新增用例或测试点时，在本文件第 2-4 节补上对应的行。

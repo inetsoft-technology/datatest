@@ -20,7 +20,7 @@ import spock.lang.Specification
  * compares every pair itself: a pair must give the same rows, unless it is in ALLOWED with the reason (a bug number or
  * a database rule). The case writes one summary.txt (the rows each pair keeps, whether the pushed table really went to
  * SQL) and compares it with its baseline. The table files are moved to the sub folder "tables" of the export folder.
- * Worksheets from .claude/workflow-shared/datatest-gap/ws_pair_gen.py.
+ * Worksheets from .claude/workflow-shared/datatest-gap/ws_pair_gen.py. The DST pairs are in WSPairDst_Spec (own JVM).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
@@ -99,7 +99,7 @@ class WSPair_Spec extends Specification {
       allow(pad + '; ' + cs, ['Derby', 'DB2', 'Informix'], ['chLt', 'chGt'])
       allow(pad + '; ' + cs, ['PostgreSQL'], ['chGt'])
 
-      // pairDst
+      // pairDst (WSPairDst_Spec)
       allow('#82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is ' +
             'moved one hour forward: the condition value when pushed, the column value in memory', all,
             ['dsEqGap', 'dsOneOf', 'dsLt', 'dsGt'])
@@ -119,7 +119,7 @@ class WSPair_Spec extends Specification {
       // two worksheets: each must run in less than the 3 minutes a runtime worksheet lives without a heartbeat
       wstest.executeWS('1^2^__NULL__^DB/pairDates1_' + db, null, null)
       wstest.executeWS('1^2^__NULL__^DB/pairDates2_' + db, null, null)
-      List<String> problems = summarize(db, 'pairDates1_' + db)
+      List<String> problems = summarize(wstest, db, 'pairDates1_' + db)
 
       expect:
       wstest.compareData(null)
@@ -137,7 +137,7 @@ class WSPair_Spec extends Specification {
       // others) and the real CATEGORY_ID; =, one of, <, <=, >, >=, between, is null, starting with, each also negated.
       wstest.executeWS('1^2^__NULL__^DB/pairNumbers1_' + db, null, null)
       wstest.executeWS('1^2^__NULL__^DB/pairNumbers2_' + db, null, null)
-      List<String> problems = summarize(db, 'pairNumbers1_' + db)
+      List<String> problems = summarize(wstest, db, 'pairNumbers1_' + db)
 
       expect:
       wstest.compareData(null)
@@ -156,34 +156,7 @@ class WSPair_Spec extends Specification {
       // <, >, between, is null, starting with, contains, like, each also negated.
       wstest.executeWS('1^2^__NULL__^DB/pairStrings1_' + db, null, null)
       wstest.executeWS('1^2^__NULL__^DB/pairStrings2_' + db, null, null)
-      List<String> problems = summarize(db, 'pairStrings1_' + db)
-
-      expect:
-      wstest.compareData(null)
-      problems.isEmpty()
-
-      where:
-      db << runDbs()
-   }
-
-   def 'pairDst_#db' () {
-      caseName = 'pairDst_' + db
-      wstest = new WorksheetTest(caseName)
-      wstest.exportMergePlan = true
-      // timestamps around the 2021 daylight saving changes of America/New_York (02:00-02:59 on 2021-03-14 do not
-      // exist, 01:00-01:59 on 2021-11-07 happen twice), read with that JVM time zone; restored afterwards because the
-      // other specs of the fork share the JVM
-      TimeZone saved = TimeZone.getDefault()
-      List<String> problems
-
-      try {
-         TimeZone.setDefault(TimeZone.getTimeZone('America/New_York'))
-         wstest.executeWS('1^2^__NULL__^DB/pairDst1_' + db, null, null)
-         problems = summarize(db, 'pairDst1_' + db)
-      }
-      finally {
-         TimeZone.setDefault(saved)
-      }
+      List<String> problems = summarize(wstest, db, 'pairStrings1_' + db)
 
       expect:
       wstest.compareData(null)
@@ -198,7 +171,7 @@ class WSPair_Spec extends Specification {
     * @return the problems: an unexpected difference, an allowed difference that is gone, a twin that is missing or
     * was not computed in memory
     */
-   private static List<String> summarize(String db, String firstSheet) {
+   static List<String> summarize(WorksheetTest wstest, String db, String firstSheet) {
       // the export folder is per case (caseName), not per worksheet: both worksheets of a case export into it
       File summary = wstest.createExportFileByCase('1^2^__NULL__^DB/' + firstSheet, 'summary', null)
       File dir = summary.parentFile
