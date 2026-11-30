@@ -419,9 +419,10 @@ class TopMV_RuntimeAssets_Spec extends Specification {
       then:
       verifyAll {
          mvtest.getMVHitInfo().containsAll(['Query2|TopMV'])
-         listed['Concat(QUANTITY)'].size() > 0
-         listed['Concat(QUANTITY)'].findAll { !(it ==~ /\d+/) } == []
-         listed['Concat(DISCOUNT)'].any { it.contains('.') }
+         listed.keySet().containsAll(['Concat(QUANTITY)', 'Concat(DISCOUNT)'])
+         listed['Concat(QUANTITY)']?.size() > 0
+         listed['Concat(QUANTITY)']?.findAll { !(it ==~ /\d+/) } == []
+         listed['Concat(DISCOUNT)']?.any { it.contains('.') }
          mvtest.compareWithoutMV()
       }
    }
@@ -574,6 +575,8 @@ class TopMV_RuntimeAssets_Spec extends Specification {
          mvtest.compareWithoutMV()
       }
 
+      // expected: DB2 COVARIANCE / CORRELATION(CUSTOMER_ID, DISCOUNT) of ORDERS.ORDERS where
+      // EMPLOYEE_ID = 2, grouped by PAID, rounded to 4 decimals (the result without MV)
       where:
       formula       | expected
       'Covariance'  | ['false': -0.0853d, 'true': 0.0644d]
