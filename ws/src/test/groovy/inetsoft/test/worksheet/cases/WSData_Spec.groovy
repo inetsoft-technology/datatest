@@ -310,7 +310,8 @@ class WSData_Spec extends Specification {
    // The worksheet queries system.trace_log, which changes all the time, with conditions on 2025-08 values, so its
    // baselines cannot be reproduced (the test server keeps a 2025-09-23 snapshot in default.trace_log). It also never
    // reached the server before the data source host became clickhouse-server (the ClickHouse driver reads
-   // clickhouse_server as no host). The ClickHouse cases of G8 / G11 are in clickhouseSamples (dbmatrix module, WSMultiDB_Spec).
+   // clickhouse_server as no host). The ClickHouse cases of G8 / G11 are in clickhouseSamples (dbmatrix module,
+   // WSMultiDB_Spec).
    @Ignore('queries the changing system.trace_log with 2025-08 values; see clickhouseSamples in dbmatrix')
    def 'clickhouse' () {
       caseName =  specificationContext.currentIteration.name

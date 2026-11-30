@@ -16,9 +16,9 @@ import spock.lang.Specification
  * with that JVM time zone.
  *
  * The time zone must be set before the JVM reads any date from a database: switched later, the pushed conditions are
- * shifted by the difference to the previous zone (objects created earlier keep it), so the pairs fail whenever another
- * case ran before in the same JVM. That is why this is a spec of its own and the dbmatrix module runs every spec class
- * in a new JVM (reuseForks=false).
+ * shifted by the difference to the previous zone (something created earlier keeps the old zone; not traced), so the
+ * pairs fail whenever another case ran before in the same JVM. That is why this is a spec of its own and the dbmatrix
+ * module runs every spec class in a new JVM (reuseForks=false).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(

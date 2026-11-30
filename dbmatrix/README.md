@@ -46,7 +46,7 @@
 | WSPair_Spec pairDates / pairNumbers / pairStrings，WSPairDst_Spec pairDst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 成对对照 |
 | clickhouseSamples | 只有 ClickHouse（`default.base_type`） |  |  |  |  |  |  | G8、G11 |
 
-DB2 的集合运算和 full join 还没有样板。来源一栏对应 `docs/test-gap-assessment/ws.md` 的 G8、G11、G12、8b 和第 8 节（方言执行检查、成对对照）。
+G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算和 full join 在 `dialectSetOps`、`dialectJoins2` 里。来源一栏对应 `docs/test-gap-assessment/ws.md` 的 G8、G11、G12、8b 和第 8 节（方言执行检查、成对对照）。
 
 ## 3. WSMultiDB_Spec 用例 × 测试点
 
