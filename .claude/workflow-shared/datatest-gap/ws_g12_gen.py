@@ -237,8 +237,7 @@ for src, n in [('pg', 'PostgreSQL'), ('js', 'Derby')]:
 
 # left out: the query fails today
 LEFT_OUT = {
-    # '>' against a subquery of two rows: a scalar subquery error on every database (#82411; in memory kept)
-    **{'gtTwo_%s' % n: '#82411' for n in NAMES},
+    # #82411 (gtTwo_*) is fixed in stylebi 202611300028; its tables are back
 }
 
 

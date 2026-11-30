@@ -1,0 +1,14 @@
+dsBetweenNot       sql    (8) 1-5, 9-11
+dsBetween          sql    (3) 6-8
+dsEqDupNot         sql    (10) 1-6, 8-11
+dsEqDup            sql    (1) 7
+dsEqGapNot         sql    (11) 1-11 | memory (10) 1, 2, 4-11 | #82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is moved one hour forward: the condition value when pushed, the column value in memory
+dsEqGap            sql    (0)  | memory (1) 3 | #82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is moved one hour forward: the condition value when pushed, the column value in memory
+dsGeNot            sql    (8) 1-5, 9-11
+dsGe               sql    (3) 6-8
+dsGtNot            sql    (6) 1-4, 9, 11 | memory (5) 1, 2, 4, 9, 11 | #82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is moved one hour forward: the condition value when pushed, the column value in memory
+dsGt               sql    (5) 5-8, 10 | memory (6) 3, 5-8, 10 | #82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is moved one hour forward: the condition value when pushed, the column value in memory
+dsLtNot            sql    (6) 4-8, 10 | memory (8) 2-8, 10 | #82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is moved one hour forward: the condition value when pushed, the column value in memory
+dsLt               sql    (5) 1-3, 9, 11 | memory (3) 1, 9, 11 | #82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is moved one hour forward: the condition value when pushed, the column value in memory
+dsOneOfNot         sql    (10) 1-3, 5-11 | memory (9) 1, 3, 5-11 | #82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is moved one hour forward: the condition value when pushed, the column value in memory
+dsOneOf            sql    (1) 4 | memory (2) 2, 4 | #82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is moved one hour forward: the condition value when pushed, the column value in memory

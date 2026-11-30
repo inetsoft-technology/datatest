@@ -1,21 +1,22 @@
 # ws 测试缺口与补充方案
 
-> 模块：`ws`（无 profile，`./mvnw test -pl ws`），spec：`ws/src/test/groovy/inetsoft/test/worksheet/cases/` 下 6 个。datatest 基线分支：`Stateless-Sessions1`。产品：`main`（2.1.0-SNAPSHOT）。状态更新到 2026-11-24。
+> 模块：`ws`（无 profile，`./mvnw test -pl ws`），spec：`ws/src/test/groovy/inetsoft/test/worksheet/cases/` 下 7 个。datatest 基线分支：`Stateless-Sessions1`。产品：`main`（2.1.0-SNAPSHOT）。状态更新到 2026-11-30（产品构建 `202611300028`）。
 
 ## 1. 结论
 
-- **验证机制：** `WorksheetTest` 已是严格模式（PR #213）：导出失败、少导出、上传失败都会让用例失败。91 个用例中，除 `InRange_Spec` 和 2 个 `@Ignore`（`clickhouse`、`ws group case check`）外都真正比对数据。
+- **验证机制：** `WorksheetTest` 已是严格模式（PR #213）：导出失败、少导出、上传失败都会让用例失败。95 个用例（`WSPair_Spec` 的 4 个按 7 个库展开为 28 次运行）中，除 `InRange_Spec` 和 2 个 `@Ignore`（`clickhouse`、`ws group case check`）外都真正比对数据。查询失败时产品导出的占位表由 `ws_scan.py crosscheck` 检查；`WSPair_Spec` 把下推一侧失败的对标为 failed，两侧都失败的对算作错误。
 - **CI：** `test-ws.yml` 只能手动触发、失败不挡合入；Jenkins 没有 ws 阶段；`InRange_Spec` 在 Linux 上整个跳过，所以**表条件里的 date in 在 CI 上是 0 覆盖**。严格模式之后 CI 没有跑过（最后一次 2026-10-13）。
-- **执行路径：** 全部用 `LIVE_MODE`，没有 `RUNTIME_MODE`。`DataComposition_Spec` 的 9 个用例（`checkMergeable CM1`、`CM2`，`merge CM1`～`CM8`）已断言每张表能否下推到 SQL（G5，期望值主要来自设计矩阵，判断已与实际执行的 SQL 核对一致），`WSData_Spec.setOperation`、`fullOuterJoin`、`statAggregate`、`dateGroup`、`maxRows` 同样断言（G11 样板），其余用例只比数据。
-- **各库差异：** CI 范围绑 8 个服务器库的 212 张表里 Oracle 占 122 张，SQL Server、Informix、PostgreSQL 很薄，ClickHouse 为 0（`@Ignore`）。按库对照（G11）5 类代表场景都有样板，覆盖 Oracle、PostgreSQL、MySQL、SQL Server、Derby、Informix，统计聚合、日期分组、max rows 另含 DB2（`WSData_Spec.setOperation`、`fullOuterJoin`、`statAggregate`、`dateGroup`、`maxRows`）；发现 WeekOfYear 下推与内存不一致（#82200）、DB2 整数列 Average 截断（见 G11 样板）；其余场景和库待定。
+- **执行路径：** 全部用 `LIVE_MODE`，没有 `RUNTIME_MODE`。是否下推由 plan 记录并进入基线：`DataComposition_Spec` 的 9 个用例（G5）、G11 样板、8b 和 G12 样板、方言执行检查；成对对照（`WSPair_Spec`）对每个条件各建一张下推表和一张内存表，逐对比较，只允许白名单里写明 bug 号或数据库规则的差异。
+- **各库差异：** 7 个服务器库（Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix）上，G11 的 5 类代表场景、`sqlhelper.xml` 声明的操作（方言执行检查）、条件运算 × 列类型（日期、时间戳、TIME、整数、小数、BIGINT、REAL、VARCHAR、CHAR、布尔、夏令时）的下推与内存对照都已覆盖。ClickHouse 只有 G8、G11 样板（`DB/clickhouseSamples`），方言检查和成对对照待扩充测试数据。
 - **产品单测：** 28 个类、670 个测试（stylebi PR #8046、#8064，已合并），另在 `SQLBoundTableBuiltinVariableTest` 补 2 个（#8746，已合并）；覆盖 lens、unpivot、`RotatedQuery`、排名并列、日期级别与日期条件、数值分段与命名分组、各库日期与统计公式 SQL、上传类型识别与 `CSVLoader`、`CSVInfo`、列类型转换、查询变量按比较列定类型、`XUtil` 与 `PreAssetQuery` 的下推规则。写测试发现的 14 个缺陷全部已修（见 7b）。
-- **本机整套重跑（2026-11-24，产品为 `main` `ad63807e37`）：** 64 个用例 58 通过、5 个跳过（2 个 `@Ignore`，`InRange_Spec` 连带跳过 3 个），只有 `InRange_Spec` 失败（本机无法改系统日期）。
+- **datatest 发现的缺陷：** G8 以来报的 ws 缺陷大多已修，基线和白名单已按修复结果更新（`202611300028`）。未修：#82200（WeekOfYear）、#82270（数字、日期列上的 starting with）、#82547（内存 is null 匹配空串）、#82579（夏令时跳过的一小时），以及 #82548（内存里 CHAR 带补齐空格比较）；#82382（分组、去重的大小写规则，文档）待定。
+- **本机运行：** 最近一次整套重跑是 2026-11-24（产品 `main` `ad63807e37`：64 个用例 58 通过、5 个跳过，只有 `InRange_Spec` 失败，本机无法改系统日期）。之后新增和修改的用例都单独运行过（更新基线一次、不更新两次，全部通过），整套没有重跑。`WSPair_Spec` 一次约 1 小时，可用 `-Dpair.dbs=` 只跑部分库。
 
-**接下来：** G8、G12 样板已做（G12 发现 #82410、#82411）；后续工作（缺陷暴露的测试缺口、其他易错点、建议顺序）见第 8 节。
+**接下来：** 第 8 节的建议顺序中，8b、G12、方言执行检查、成对对照都已完成；剩下 stylebi 单测（混合类型比较器、内存 join 并发）和 ClickHouse。多库用例是否从默认运行中拆出（单独的 profile）待定。
 
 ## 2. 覆盖情况
 
-**规模：** 6 个 spec、91 个用例（`DataComposition` 10、`InRange` 4、`WSAsset` 2、`WSData` 56、`WSOthers` 9、`WSProperty` 10）。`wsStorage.zip`：126 个 worksheet、4 个 viewsheet、32 个逻辑模型、13 个数据源。CI 实际运行范围（去掉 Linux 上跳过的 `InRange_Spec` 和 2 个 `@Ignore`）：76 个 worksheet、2470 张可见表。下面的覆盖矩阵和统计是评估时的口径（42 个 worksheet、470 张表，不含后来加入运行的 `suquery_execute`、`specialChar`、`DB/setOperation`、`DB/fullOuterJoin`、`DB/statAggregate`、`DB/dateGroup`、`DB/maxRows`、`DB/nonEquiJoin`、`DB/stringCompare`、`DB/stringOps`、`DB/postCondition`、`DB/dateInRolling`、`DB/clickhouseSamples`，以及 8b 的 7 个、G12 的 6 个、方言执行检查的 8 个）。
+**规模：** 7 个 spec、95 个用例（`DataComposition` 10、`InRange` 4、`WSAsset` 2、`WSData` 56、`WSOthers` 9、`WSPair` 4（按库展开 28 次）、`WSProperty` 10）。`wsStorage.zip`：175 个 worksheet、4 个 viewsheet、32 个逻辑模型、13 个数据源。CI 实际运行范围（去掉 Linux 上跳过的 `InRange_Spec` 和 2 个 `@Ignore`）：76 个 worksheet、2485 张可见表，另加成对对照的 49 个 worksheet、3452 张表（`WSPair_Spec` 按库拼接 worksheet 名，`ws_scan.py` 不计入）。下面的覆盖矩阵和统计是评估时的口径（42 个 worksheet、470 张表，不含后来加入运行的 `suquery_execute`、`specialChar`、`DB/setOperation`、`DB/fullOuterJoin`、`DB/statAggregate`、`DB/dateGroup`、`DB/maxRows`、`DB/nonEquiJoin`、`DB/stringCompare`、`DB/stringOps`、`DB/postCondition`、`DB/dateInRolling`、`DB/clickhouseSamples`，以及 8b 的 7 个、G12 的 6 个、方言执行检查的 8 个）。
 
 **覆盖矩阵**（CI 范围 470 张可见表，单元格为"表数（worksheet 数）"，来自 `ws_scan.py inventory`）：
 
@@ -186,7 +187,7 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 | G2 | `WSBuildServer_Spec` 的 40 个 worksheet 不在 zip | 302 个基线代表的场景未验证 | **已完成**：spec 与基线已删除（#213） | 高 |
 | G3 | 上传用例假通过；上传无单测 | 列类型识别、分隔符、表头、unpivot 出错 | **已完成**：假通过已修（#213）；`TextUtilTypeDetectionTest`、`CSVLoaderRulesTest`、`CSVInfoDetectionTest`；上传服务不加单测（4b-G） | 高 |
 | G4 | 表上的 date in 在 CI 为 0（`InRange_Spec` 只能在保存了管理员凭据的 Windows 上改系统时间运行） | 相对日期范围算错 | 单测已补（`DateConditionBuiltinTest`、`DateConditionRelativeRangesTest`）；dashboard 等产品支持注入参考日期 | 高 |
-| G5 | 不记录是否下推 | 本应下推的退回内存；两条路径结果不一致 | 规则单测已补（4b-A）；基类已能记录（`exportMergePlan`），`DataComposition_Spec` 的 `checkMergeable`、`merge` 9 个用例已断言（第 2 节）；其他 spec 未打开 | 中 |
+| G5 | 不记录是否下推 | 本应下推的退回内存；两条路径结果不一致 | 规则单测已补（4b-A）；基类已能记录（`exportMergePlan`），`DataComposition_Spec` 的 `checkMergeable`、`merge` 9 个用例已断言（第 2 节），G11、8b、G12 样板、方言执行检查、成对对照也记录；`WSOthers_Spec`、`WSProperty_Spec`、`WSAsset_Spec` 和 `WSData_Spec` 的早期用例未打开 | 中 |
 | G6 | 只用 `LIVE_MODE` | 只在运行时出现的错误 | **暂缓** | 低 |
 | G7 | lens 取值 | 结果行、表头、null 处理出错 | 单测已补（4b-A）；未做 unpivot 后聚合、MV | 高 |
 | G8 | 薄弱格子：`>=` join、表上 date in、LIKE 1、starting with 2、Rotated/Unpivot/Concatenated 的后置条件、ClickHouse | 这些组合的接线出错；下推与内存规则不同 | **基本完成**（第 5 节）：5 组样板已做（#82263、#82264、#82270、#82271、#82290、#82304～#82307）；ClickHouse 另做在 `DB/clickhouseSamples` | 中 |
@@ -338,7 +339,7 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 | `WSBuildServer_Spec`（G2） | 删除 spec 与 302 个基线 | 已完成（#213）；找到资产再补回 |
 | 上传（G3） | 修好基类后重跑 | 已完成（#213） |
 | date in（G4） | 语义放单测；dashboard 留 1～2 个代表用例，不依赖改系统时间 | 等产品支持注入参考日期 |
-| 执行路径（G5） | `exportMergePlan` 写 `<表名>.plan.txt` 并纳入基线 | `checkMergeable CM1`、`CM2`，`merge CM1`～`CM8` 已完成；其他 spec 未打开 |
+| 执行路径（G5） | `exportMergePlan` 写 `<表名>.plan.txt` 并纳入基线 | `checkMergeable CM1`、`CM2`，`merge CM1`～`CM8` 已完成；G11、8b、G12、方言执行检查、成对对照的用例也记录；其余早期用例未打开 |
 | 运行时取数（G6） | 基类支持 `RUNTIME_MODE` | 暂缓 |
 | 薄弱格子（G8） | 新建小 worksheet：`>=` join、date in、LIKE/starting with、Rotated/Unpivot/Concatenated 后置条件、ClickHouse | 已做，见下（ClickHouse 在 `DB/clickhouseSamples`） |
 | 各库差异（G11） | 每类代表场景在各库建小 worksheet，基线带 plan，按库分表 | 5 类样板已完成（Oracle、PostgreSQL、MySQL、SQL Server、Derby、Informix，后三类含 DB2）；ClickHouse 另做在 `DB/clickhouseSamples`；H2 未做；推广范围待定 |
@@ -405,8 +406,8 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 
 **G12 样板（`WSData_Spec.variableTypes`、`variableTypes2`、`subqueryConditions`、`avgInteger`、`relativeDates`，`WSProperty_Spec` 的 `property_formula.avg.keep.type`，worksheet 放在 `DB/` 下，由 `ws_g12_gen.py` 生成）：** 第 2 节零覆盖项逐项按产品代码核对能否由用户建出。
 - 不补：`DataTableAssembly`、`NamedRangeRef`、week of month / day of year 只在 viewsheet 内部；Tabular、Cube 表由 `tabular`、`olap` 模块覆盖；`DefaultConditionAssembly`、`MirrorConditionAssembly`、`DefaultDateRangeAssembly` 及其镜像在 composer 里没有新建入口；`DATE_COMBOBOX` 不在 ws 变量对话框里；SumSQ / SumWT / Aggregate、pseudo 是内部构件；`QueryBoundTableAssembly` 是产品已不支持的旧功能；`jdbc.query.filter`、`asset.sample.maxrows`、`asset.date.conditions` 风险低。`capability` 的 correlated 为 0 是统计口径：相关子查询记在子查询值的 `mainRef` 上，资产里有 4 个 worksheet 用到（Oracle、DB2、MySQL）。
-- 变量类型（`variableTypes`，SQL Server、DB2、Informix 在 `variableTypes2`，因为放在一起超过 3 分钟）：变量对话框提供的 Integer、Short、Byte、Long、Double、Float、String、Character，值按对话框的转换方式给出，7 个库各一张下推表、一张内存表。整数类、Double、String 对整数列都对；多值 one of、无值（条件被忽略）都对。Float 变量 0.15 对 DECIMAL 列：下推 2 行、内存 0 行（#82410）。数值型 SQL 表达式列上的变量值曾按字符串绑定（#82379，已修复）。Long 变量对 BIG（2^53 + 3）：Oracle、SQL Server 内存 0 行（#82378）。
-- 子查询条件（`subqueryConditions`）：in / not in 一个含 NULL 的子查询（11 / 0 行，与 SQL 语义一致）、不含 NULL 的（6 行）、跨库子查询、相关子查询（3 / 32 行），下推与内存一致。`>` 一个返回两行的子查询：7 个库下推都报错，内存按"大于任一值"返回 6 行（#82411，下推表不放进去）。
+- 变量类型（`variableTypes`，SQL Server、DB2、Informix 在 `variableTypes2`，因为放在一起超过 3 分钟）：变量对话框提供的 Integer、Short、Byte、Long、Double、Float、String、Character，值按对话框的转换方式给出，7 个库各一张下推表、一张内存表。整数类、Double、String 对整数列都对；多值 one of、无值（条件被忽略）都对。Float 变量 0.15 对 DECIMAL 列曾经下推 2 行、内存 0 行（#82410），数值型 SQL 表达式列上的变量值曾按字符串绑定（#82379），Long 变量对 BIG（2^53 + 3）曾在 Oracle、SQL Server 内存 0 行（#82378），都已修复，基线已更新。
+- 子查询条件（`subqueryConditions`）：in / not in 一个含 NULL 的子查询（11 / 0 行，与 SQL 语义一致）、不含 NULL 的（6 行）、跨库子查询、相关子查询（3 / 32 行），下推与内存一致。`>` 一个返回两行的子查询：曾经 7 个库下推都报错（#82411），修复后下推与内存都按"大于任一值"返回 6 行，下推表已放回。
 - 整数列 Average（`avgInteger`、`property_formula.avg.keep.type`）：默认 SQL Server、DB2 下推为整数（16，同 #76921，不修），内存与其他库 16.1667；打开 `formula.avg.keep.type` 后内存也取整（16），但 Oracle、MySQL、PostgreSQL、Informix 下推仍有小数。两个场景用两个 worksheet，避免一次运行的结果被另一次复用。
 - 相对日期（`relativeDates`）：26 个内置范围，日期点相对今天（0 点）：月份类取某月 15 号，年份类取去年、明年同一天（最多 28 号），另有前后 1、7、14 天和上月 1 号；每个范围只放成员关系不随运行日期变化的点，日期列隐藏，导出点名。`pg_` 由 PostgreSQL 计算并下推（会话时区与 JVM 一致），`pgMem_` 是它的脚本副本，`js_` 由脚本按 JVM 时间计算；三者一致，也与预期一致。到今天为止类范围的终点是当前时刻，不是今天结束；Last N months 是从 N 个月前的同一天到今天的滚动区间，不是整月。其他测试库返回的当前时间是 UTC，用数据库当前时间造的数据每天有 8 小时与 JVM 的今天差一天，所以下推只用 PostgreSQL。另在 7 个库上用时间戳和日期两种列试过：6 个库下推与内存一致；Derby 上 WHERE 里含 `TIMESTAMPADD` 的表达式在 Derby 内部报 NullPointerException（普通日期列正常）。
 
@@ -415,6 +416,15 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 - `multi_distinct`：`sqlhelper.xml` 声明 Derby 不支持，但代码里没有读这个声明，Derby 照常下推多个 COUNT(DISTINCT)，结果正确。
 - intersect、minus 的"保留重复行"在对话框里只对 union 可用，所以只测去重版；Oracle 上手写成不去重会生成 11g 不支持的 `INTERSECT ALL`。DATE 列在分组对话框里没有小时、分、秒级别，所以时间级别只测 TIMESTAMP 列（Derby 对 DATE 取小时会报错）。
 - 测试框架不发心跳，运行时 worksheet 3 分钟后过期（`RuntimeSheet.isTimeout`），单个 worksheet 要在 3 分钟内跑完，所以日期分成 3 个 worksheet，join 按库分成 2 个。
+
+**成对对照（`WSPair_Spec.pairDates_<库>`、`pairNumbers_<库>`、`pairStrings_<库>`、`pairDst_<库>`，worksheet `DB/pairDates1_<库>`、`DB/pairDates2_<库>`、`DB/pairNumbers1_<库>`、`DB/pairNumbers2_<库>`、`DB/pairStrings1_<库>`、`DB/pairStrings2_<库>`、`DB/pairDst1_<库>`，由 `ws_pair_gen.py` 生成）：** 每个条件建两张表：下推版；内存版是同一张表，把条件和一个永不为真的隐藏脚本列条件用 OR 连起来，整组条件留在内存，作用在同一列上（plan 为 `where: false`；不用脚本列副本，因为 Oracle DATE 的副本会丢掉时分秒）。spec 逐对比较，差异只允许出现在白名单 `ALLOWED` 里（写明 bug 号或数据库规则）；每个库只存一个 `summary.txt` 作基线（每对保留的 PRODUCT_ID、下推还是内存、查询失败标为 failed），表文件移到导出目录的 `tables/` 下，不比较。第一批：用 SQL CASE 造的 TIMESTAMP、DATE、TIME 列（含重复值、NULL、午夜、闰日、毫秒、跨日、跨年，Oracle 的 DATE 带时分秒），以及真实的 PRODUCE_DATETIME、PRODUCE_DATE；运算为 =、one of、<、<=、>、>=、between、is null、starting with 及其取反；覆盖 7 个服务器库。第二批：同样造的 INTEGER（0、负数、重复值、±2147483647）、DECIMAL(12,4)（2.5 与 2.5000、1 与 1.0000、0.1、-0.0001、12345678.9999）、BIGINT（2^53 附近和 2^63-1，Oracle 为 NUMBER(19)）、REAL（0.5 精确，0.1、0.15 不精确，1E10），以及真实的 CATEGORY_ID；starting with 只在 INTEGER 和 CATEGORY_ID 上。第三批：VARCHAR（重复值、大小写、前后空格、空串、`%`、`_`、引号、文本 `null`）、CHAR(5)、真实的 DESCRIPTION 和布尔列（Oracle 为 NUMBER(1)，DB2 测试库上带 TRUE/FALSE 的 CASE 执行失败，不放），运算加上 contains、like。第四批：纽约 2021 年夏令时切换前后的时间戳（3 月 14 日 02:00～02:59 不存在，11 月 7 日 01:00～01:59 出现两次），用例执行时把 JVM 时区设为 America/New_York，结束后恢复。
+- 结果（`202611300028` 构建）：时间戳、DATE 列全部一致，时间戳列也与按 SQL 语义独立算出的结果一致；is null 和取反对 NULL 的处理都正确。
+- 不一致的（都在白名单里）：starting with 两边都错（#82270：下推时值被换成当前日期或时间；内存会先把像日期的值 `2020-02` 解析成日期）；测试用的 MySQL 驱动（Connector/J 5.1.48）读 TIME(3) 时丢掉毫秒，所以内存的 =、one of 把 00:00:00.500 当成 00:00:00（驱动规则）；MySQL 把 TIME(3) 的 CASE 表达式和 `{t}` 当字符串比较，等于边界值的行会丢失，IN 不返回任何行，属于数据库规则。
+- 这几批发现、已在 `202611300028` 修复的：SQL Server 上 TIME 列的比较条件下推失败（#82475）；Oracle 的 DATE 带时分秒时下推精确比较、内存按天比较，开发定为两边都按天，下推改为区间（#82476）；内存比较 TIME 忽略毫秒、Informix 读 TIME 丢毫秒（#82477）；Oracle NUMBER(19) 在 2^53 附近内存按 double 比较（#82378）。
+- 数字列：除下面几项外，下推与内存全部一致，也与按精确十进制语义独立算出的结果一致（含 2.5 = 2.5000、1 = 1.0000、2^53 附近的 BIGINT、2^63-1）。DB2 把 REAL 提升为 DOUBLE 再和条件值比较，0.1、0.15 不相等，其他库和内存都相等（数据库规则，同 8b 第 6 项）；数字列上的 starting with 是 #82270（double 类型的列上值变成 1.0；Derby、PostgreSQL、Informix 上对数字做 LIKE 直接报错）。
+- 字符串和布尔列：内存的比较在 7 个库上完全一致：不区分大小写（`string.compare.casesensitive` 默认 false）、空格精确比较、空串算 NULL、CHAR 按数据库补齐空格后的值比较。与下推的差异：大小写（Oracle、Derby、PostgreSQL、DB2、Informix 区分，已定为产品行为，#78887、#79386）；SQL Server、Derby、DB2、Informix 比较时忽略尾部空格，SQL Server 的 LIKE 也忽略，PostgreSQL 的 en_US 排序与二进制顺序不同（数据库规则）；内存的 is null 也匹配空串，下推不匹配（#82547，待开发决定；Oracle 的空串本身是 NULL）；内存里 CHAR(5) 带着补齐的空格比较，= / one of / like `ab` 一行不匹配（#82548）。`%` 作为 contains 的值、引号、文本 `null`、布尔列两边一致。
+- 夏令时：7 个库结果相同。重复的一小时（秋季）两边都对；跳过的一小时（春季）里的时刻转成 JVM 时区的时间戳时被顺延一小时：下推时顺延的是条件值（= 02:30 一行不匹配，> 02:00 漏掉 02:30、03:00），内存里顺延的是读出的值（< 03:00 漏掉 02:00、02:30），两边各错一部分（#82579，待开发决定）。只在服务器时区有夏令时、数据落在跳过的一小时里时出现。
+- Derby、DB2 的 TIME 没有小数秒；Informix 的 INTEGER 不能存 -2147483648（它表示 NULL），所以取值用 ±2147483647。每个库分成两个 worksheet，各在 3 分钟内跑完。
 
 `WSOthers_Spec` 的 `ws group case check`（`@Ignore`）用到的 `wsCheck/ws1` 不在 zip 里，去掉 `@Ignore` 前要先补回。
 
@@ -430,13 +440,13 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 - `ensure-db-server` 的等待和重试是否足够（严格模式下数据库不可用会让 CI 变红）。
 - ws 的 CI 是否改为定时运行、失败挡合入、加入 Jenkins。
 - `WorksheetTest` 是否在执行中刷新运行时 worksheet 的心跳（现在单个 worksheet 超过 3 分钟会被释放）。
-- G8 的场景范围；G11 样板推广到哪些库和场景。
+- 多库用例（G11、8b、G12、方言执行检查、成对对照）是否从默认运行中拆出，放到单独的 profile（`WSPair_Spec` 一次约 1 小时）。
 
 **严格模式的漏洞（G1）：** LIVE 模式下查询失败时，产品不抛异常，返回失败查询的占位表（数字 999.99 或 999，字符串 XXXXX，`AssetQuery.getDesignTableLens(vars, true)`），错误只作为一条警告（`common.table.getDataFailed`）。`WorksheetTest` 把占位表当正常结果导出，用例照常通过。现有基线里 `specialChar/sqlserver.txt` 就是占位行：2024-08 的基线有 11 行数据，2025-11-25 更新基线时变成占位行；原因是 SQL Server 测试库没有数据库 `test.1`（表 `"test.1".dbo."test.tb"` 不存在，`sys.databases` 里没有）；本地测试服务器与 CI 用同一镜像 `inetsoft-dbs-sqlserver:2017`，CI 上同样没有。暂不处理。vpm 的 `disable default connection in worksheet` 两个占位基线是有意的（禁用连接后查询应失败），它走 `AdditionalConnectionTest`，不经过 `WorksheetTest`。
 
 **没验证的：**
 - 严格模式后 CI 上的结果（只在本机 Windows 跑过）。
-- 查询是否下推只在 `DataComposition_Spec` 的 9 个用例断言；其他 spec 没有。
+- 查询是否下推在 `DataComposition_Spec` 和第 5 节的多库样板里断言；`WSOthers_Spec`、`WSProperty_Spec`、`WSAsset_Spec` 和 `WSData_Spec` 的早期用例没有。
 - 设计矩阵里约 88 个"不可合并"用例资产没有实现（含 Access、Sybase、Ingres 等 CI 没有的库）。
 - `LIVE_MODE` 与 `RUNTIME_MODE` 只确认了行数上限的差别。
 - 命名分组、变量、日期范围在 worksheet 里的实际用法；`InRange_Spec` 的范围名与 `DateCondition` 子类只按名字对应。
@@ -522,13 +532,13 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 ### 8b. 其他容易出问题的地方（按数据库语义推断；10 项都已在 7 个库上用 probe 验证）
 
 1. **跨数据源的等值 join，数字键类型不同**：同一个值，Oracle NUMBER 读成 BigDecimal，MySQL INT 是 Integer，BIGINT 是 Long；跨源 join 只能在内存做，若哈希匹配不统一键的类型，`Integer(1)` 与 `BigDecimal(1.0)` 匹配不上，行静默丢失。**已验证，无问题**：跨库按 CUSTOMER_ID 的等值 join 6 组都是 35 行，按日期（DATE 对 TIMESTAMP）3 组都是 3 行。
-2. **超过 2^53 的整数在内存处理**：BIGINT ID 在内存分组、去重、join、比较时若转成 double，相邻值合并，分组变少、join 多出行。#82099 只修了条件值的截断。**已验证，有问题**：值为 `CUSTOMER_ID + 2^53` 时，读成 Long（MySQL、PostgreSQL、DB2、Derby 的 BIGINT）在内存里分组、join、比较都正确；读成 BigDecimal（Oracle NUMBER、SQL Server numeric）时内存分组 19 组（应为 35）、内存等值条件 3 行（应为 1），按 double 比较；Oracle、SQL Server 上这个值在表里已经是 double，显示值和下推分组的标签同样被舍入（#82378）。同时发现：数值型 SQL 表达式列上的等于条件，值按字符串绑定（表达式列的 sqlType 是 VARCHAR），PostgreSQL 报错，MySQL 按 double 比较（#82379，`202611260547` 已修复，变量值同样修复）；分组列是 SQL 表达式而聚合不能下推（Median、Mode）时，SQL 文本按 JavaScript 执行，报错或在 Oracle 上静默按 double 算（#82381，同 #75698 一类）。
+2. **超过 2^53 的整数在内存处理**：BIGINT ID 在内存分组、去重、join、比较时若转成 double，相邻值合并，分组变少、join 多出行。#82099 只修了条件值的截断。**已验证，有问题**：值为 `CUSTOMER_ID + 2^53` 时，读成 Long（MySQL、PostgreSQL、DB2、Derby 的 BIGINT）在内存里分组、join、比较都正确；读成 BigDecimal（Oracle NUMBER、SQL Server numeric）时内存分组曾经 19 组（应为 35）、内存等值条件 3 行（应为 1），按 double 比较（#82378，`202611300028` 已修复，基线已更新）。同时发现：数值型 SQL 表达式列上的等于条件，值按字符串绑定（表达式列的 sqlType 是 VARCHAR），PostgreSQL 报错，MySQL 按 double 比较（#82379，`202611260547` 已修复，变量值同样修复）；分组列是 SQL 表达式而聚合不能下推（Median、Mode）时，SQL 文本曾按 JavaScript 执行，报错或在 Oracle 上静默按 double 算（#82381，已修复，`grpMode_*` 已放回，6 个库都是 35 组）。
 3. **NULL 与取反条件**：SQL 里 `<>`、`NOT IN` 不返回 NULL 行，`NOT IN` 的列表含 NULL 时一行都不返回；内存里取反对 NULL 的处理没有用例。**已验证，无问题**：`<>`、not one of、not between 在 7 个库上下推与内存一致，NULL 都被排除（21、20、8、7 行，与手算一致）。
 4. **NULL 排序位置与最大行数、Top N**：升序时 Oracle、PostgreSQL 把 NULL 放最后，MySQL、SQL Server、Derby 放最前，内存另有规则；配合最大行数或 Top N 时，下推和内存截出不同的行。**已验证**：升序时 MySQL、SQL Server、Informix 和内存把 NULL 放最前，Oracle、PostgreSQL、DB2、Derby 放最后，降序相反；属于数据库规则。同时发现：排序在内存做（如按脚本列排序）时，最大行数先作用到源查询，表保留的是数据库返回的前 N 行再排序，不是排序后的前 N 行，7 个库都一样（#82389，`202611260547` 已修复，基线已更新）。
-5. **不区分大小写的库上做 GROUP BY、DISTINCT**：MySQL、SQL Server 默认把 'A' 与 'a'、'a' 与 'a ' 归为同一个值；G8 只测了条件，没测分组和去重，同一份数据可能得到不同的组数。**已验证**：下推分组时 Oracle、PostgreSQL、DB2、Derby、Informix 区分大小写，MySQL、SQL Server 不区分；尾部空格 MySQL、SQL Server、DB2、Derby、Informix 忽略，Oracle、PostgreSQL 不忽略；内存分组不区分大小写、保留尾部空格。属于已定的行为（#78887），文档补充为 #82382。内存去重没测成：带脚本列的去重被下推到 SQL，作用在脚本读取的隐藏列上，可见结果不去重（#82380）。
+5. **不区分大小写的库上做 GROUP BY、DISTINCT**：MySQL、SQL Server 默认把 'A' 与 'a'、'a' 与 'a ' 归为同一个值；G8 只测了条件，没测分组和去重，同一份数据可能得到不同的组数。**已验证**：下推分组时 Oracle、PostgreSQL、DB2、Derby、Informix 区分大小写，MySQL、SQL Server 不区分；尾部空格 MySQL、SQL Server、DB2、Derby、Informix 忽略，Oracle、PostgreSQL 不忽略；内存分组不区分大小写、保留尾部空格。属于已定的行为（#78887），文档补充为 #82382。带脚本列的去重曾被下推到 SQL、作用在隐藏列上，可见结果不去重（#82380，已修复）；修复后内存去重区分大小写、保留尾部空格（MIX 20 行），与内存分组不区分大小写（14 组）不一致。
 6. **浮点列的等值条件**：REAL、Float32 存近似值（ClickHouse 上 2.718 读成 2.71799993），`= 2.718` 下推可能不匹配，内存比较若带容差则结果不同。**已验证**：单精度列上 one of 0.15，DB2 下推 0 行（REAL 提升为 DOUBLE 后比较），其他 6 个库下推和内存都是 2 行；属于数据库规则。
-7. **时间精度与时区**：SQL Server DATETIME 精度约 3 毫秒，MySQL 默认不存小数秒，带毫秒的等值条件对不上；Oracle DATE 带时分秒，"等于某天"很少匹配；会话时区与 JVM 时区不同时，按小时、按天分组和夏令时切换日的下推与内存相差一小时或一天。**已验证，无问题**：按 Hour、HourOfDay 分组，7 个库下推与内存一致，无时区偏移（毫秒精度、夏令时未测）。下推的日期分组没有 ORDER BY，行序与内存（已排序）不同。PRODUCE_DATETIME 只有 Derby、Informix 有 12 点以后的时间，其他库都在 12 点以内，是测试库数据的差异。
-8. **整数求和溢出**：SQL Server 对 INT 求 SUM 超出范围报错，其他库自动放宽类型，内存按 long 或 double 算。**已验证，有问题**：INT 列求和超过 2^31，下推在 SQL Server、DB2、Derby 上报溢出，Oracle、MySQL、PostgreSQL、Informix 和内存求和正确（#82390，待开发确定是否放宽类型）。查询失败时 SQL Server、DB2 显示失败前已读到的行加警告，不是占位表，第 8c 第 5 项的占位行检查发现不了。
+7. **时间精度与时区**：SQL Server DATETIME 精度约 3 毫秒，MySQL 默认不存小数秒，带毫秒的等值条件对不上；Oracle DATE 带时分秒，"等于某天"很少匹配；会话时区与 JVM 时区不同时，按小时、按天分组和夏令时切换日的下推与内存相差一小时或一天。**已验证，无问题**：按 Hour、HourOfDay 分组，7 个库下推与内存一致，无时区偏移（夏令时、毫秒见第 5 节成对对照，#82579、#82477）。下推的日期分组没有 ORDER BY，行序与内存（已排序）不同。PRODUCE_DATETIME 只有 Derby、Informix 有 12 点以后的时间，其他库都在 12 点以内，是测试库数据的差异。
+8. **整数求和溢出**：SQL Server 对 INT 求 SUM 超出范围报错，其他库自动放宽类型，内存按 long 或 double 算。**已验证，有问题**：INT 列求和超过 2^31，下推在 SQL Server、DB2、Derby 上报溢出，Oracle、MySQL、PostgreSQL、Informix 和内存求和正确（#82390，`202611300028` 已修复，`sumInt_*` 已放回，7 个库结果相同）。查询失败时 SQL Server、DB2 显示失败前已读到的行加警告，不是占位表，第 8c 第 5 项的占位行检查发现不了。
 9. **有并列值的排序加限行**：排序列有重复值时保留哪几行由数据库决定，下推与内存可能不同（#80446 只记了分组不排序的情况）。**已验证**：7 个库保留的行各不相同；做基线时排序要加唯一列。
 10. **LIVE 数据缓存**：缓存键由 SQL 文本、变量等组成；变量改变、换用户或两个数据源执行同一段 SQL 时是否取到别人的结果，没有用例。**已验证变量部分，无问题**：同一 worksheet 的变量条件依次换成 NJ、NY、NJ、CA、NY，按产品方式刷新变量并重置、或每次新开沙盒，结果都正确（换用户、多数据源未测）。
 
@@ -537,10 +547,10 @@ viewsheet 的条件、过滤同样有下推和内存两条路径，做 vs 模块
 ### 8c. 建议顺序
 
 1. stylebi 单测：8a 的混合类型比较器、内存 join 并发。
-2. 8b 的 10 项：**已完成**（2026-11-26，`202611252340` 构建）。第 1、3、7、10 项无问题；第 4、6、9 项是数据库规则；报为 #82378～#82381、#82389、#82390，文档 #82382。已做成样板：`WSData_Spec.crossSourceJoin`、`bigNumbers`、`nullSemantics`、`caseGrouping`、`numericEdge`、`hourGroup`、`variableCache`（worksheet 同名放在 `DB/` 下，由 `ws_8b_gen.py` 生成），基线保留上述缺陷的现状（#82389 修复后 `nullSort*Mem_` 已更新），查询失败的表不放进去（#82381、#82390 的 8 张；#82379 修复后 PostgreSQL 的 2 张已放回）；第 9 项的结果由数据库决定，不做样板。
-3. G12：**已完成**（2026-11-26，`202611260547` 构建），见第 5 节；报为 #82410、#82411。
+2. 8b 的 10 项：**已完成**（2026-11-26，`202611252340` 构建）。第 1、3、7、10 项无问题；第 4、6、9 项是数据库规则；报为 #82378～#82381、#82389、#82390，文档 #82382。已做成样板：`WSData_Spec.crossSourceJoin`、`bigNumbers`、`nullSemantics`、`caseGrouping`、`numericEdge`、`hourGroup`、`variableCache`（worksheet 同名放在 `DB/` 下，由 `ws_8b_gen.py` 生成），基线保留缺陷的现状，修复后更新（#82389、#82378、#82380 已更新）；查询失败的表修复后放回（#82379、#82381、#82390 的表都已放回）；第 9 项的结果由数据库决定，不做样板。
+3. G12：**已完成**（2026-11-26，`202611260547` 构建），见第 5 节；报为 #82410、#82411，都已修复（`202611300028`），基线已更新、`gtTwo_*` 已放回。
 4. 方言执行检查：7 个服务器库**已完成**（2026-11-26，第 5 节），ClickHouse 待扩充测试数据。
-5. 机械化成对对照：条件运算（=、one of、<、>、<=、>=、between、null 及取反；starting with、contains、like 只在字符串列，数字、日期列各留一个代表）× 列类型（整数、小数、BIGINT、REAL、VARCHAR、CHAR、DATE、TIMESTAMP、TIME、BOOLEAN，缺的用 SQL 表达式造）× 7 个服务器库，取值压在 NULL、重复值、between 两端、大小写、尾部空格、REAL 的 0.1、带时分秒的 Oracle DATE、毫秒上。约 2400 张表，不逐表存基线：单独的 spec 直接比较每对下推与内存的结果，只允许白名单（写明 bug 号或数据库规则）里的差异，每个库导出一个汇总文件作基线；第一批做日期、时间戳、TIME。8b 第 4、6、9 项的数据库差异、第 7 项未测的毫秒和夏令时并入其中。
+5. 机械化成对对照：条件运算（=、one of、<、>、<=、>=、between、null 及取反；starting with、contains、like 只在字符串列，数字、日期列各留一个代表）× 列类型（整数、小数、BIGINT、REAL、VARCHAR、CHAR、DATE、TIMESTAMP、TIME、BOOLEAN，缺的用 SQL 表达式造）× 7 个服务器库，取值压在 NULL、重复值、between 两端、大小写、尾部空格、REAL 的 0.1、带时分秒的 Oracle DATE、毫秒上。约 2400 张表，不逐表存基线：单独的 spec 直接比较每对下推与内存的结果，只允许白名单（写明 bug 号或数据库规则）里的差异，每个库导出一个汇总文件作基线；第一批做日期、时间戳、TIME：**已完成**（2026-11-27，`202611260547` 构建），见第 5 节；报为 #82475～#82477，#82270 补充了内存一侧的问题。第二批做整数、小数、BIGINT、REAL：**已完成**（2026-11-27），没有新问题，差异都是 #82270、#82378 和 DB2 的 REAL 规则。第三批做字符串、CHAR、布尔：**已完成**（2026-11-30，`202611300028` 构建），报为 #82547、#82548。第四批做夏令时：**已完成**（2026-11-30），报为 #82579。8b 第 4、6、9 项的数据库差异、第 7 项未测的毫秒和夏令时并入其中。
 6. `ws_scan.py crosscheck` 的占位表检查：**已完成**。按产品占位表的规则（`XNodeMetaTable`：只有一行，字符串 X…，数字 999.99、999、99，布尔 true，日期取当前时间）检查基线根目录下所有 txt，新出现的报为 New。已知的只有 `specialChar/sqlserver.txt`（SQL Server 测试镜像里没有数据库 `test.1`，见第 6 节）；用在 vpm 上命中 3 个，都是有意的。查询在读取行时失败（如 #82390 的溢出）只留下部分行和警告，这种基线检查不出来。
 
 ## 附：数据来源与复现

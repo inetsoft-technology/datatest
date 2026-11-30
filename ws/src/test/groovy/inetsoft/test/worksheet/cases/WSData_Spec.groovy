@@ -583,7 +583,9 @@ class WSData_Spec extends Specification {
       // MIX: STATE upper-case for odd ids, lower-case for even; PAD: a trailing space for even ids.
       // Pushed (grp_, dist_): the database rule, case-insensitive on MySQL, SQL Server, trailing space ignored on
       // MySQL, SQL Server, DB2, Derby, Informix. In memory (grpJs_): case-insensitive, trailing space kept (#82382).
-      // distMem_, distJs_: distinct with a script column is pushed over the hidden columns (#82380), kept as today.
+      // distJs_: distinct on a script column, de-duplicated in memory since #82380 was fixed. The in-memory distinct is
+      // case-sensitive (distJs_mix_: 20 rows) while the in-memory grouping is not (grpJs_mix_: 14 groups); the
+      // baseline keeps 20 until #82382 decides the rule: re-check distJs_mix_ then.
       // Which spelling stands for a case-insensitive group (grpJs_mix_, MySQL and SQL Server grp_mix_: az or AZ)
       // depends on the order the database sends the rows in.
       wstest.executeWS('1^2^__NULL__^DB/caseGrouping', null, null)
