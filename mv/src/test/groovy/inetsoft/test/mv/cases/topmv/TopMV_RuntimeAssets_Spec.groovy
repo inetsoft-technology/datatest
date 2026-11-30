@@ -37,6 +37,7 @@ import inetsoft.uql.schema.XSchema
 import inetsoft.uql.schema.XValueNode
 import inetsoft.uql.viewsheet.CalculateRef
 import inetsoft.uql.viewsheet.ChartVSAssembly
+import inetsoft.uql.viewsheet.CrosstabVSAssembly
 import inetsoft.uql.viewsheet.SelectionList
 import inetsoft.uql.viewsheet.SelectionListVSAssembly
 import inetsoft.uql.viewsheet.SelectionValue
@@ -386,6 +387,43 @@ class TopMV_RuntimeAssets_Spec extends Specification {
       where              | source                | hits              | absent             | groups | checked
       'worksheet mirror' | 'topmv/merge-average' | ['ORDERS1|SubMV'] | ['Query1_O|TopMV'] | 8      | 7
       'chart'            | 'hit mv/chart/chart2' | ['Query3|TopMV']  | []                 | 46     | 46
+   }
+
+   // hit mv/crosstab1 (Query2, a join of DB2 ORDERS.ORDERS and ORDERS.RETURNS) with the
+   // aggregates of Crosstab1 by year set to Concat. Concat is not combinable, so the crosstab reads
+   // the detail rows of Query2|TopMV and aggregates them in memory. The detail MV stored the
+   // measure QUANTITY (DB2 INTEGER) as a double, so its Concat showed "20.0,9.0,..." with MV and
+   // "20,9,..." without (#82257); the integer type is kept now. DISCOUNT is a real double and
+   // shows "0.0" both ways. A DECIMAL(n,0) column still becomes a double in the MV (the fix does
+   // not cover it) and is not checked.
+   @Issue('https://issues.inetsoft.com/issues/82257')
+   def 'Concat of an integer column on a crosstab: the values without ".0", the same as without MV'() {
+      given:
+      copyAssets('hit mv/crosstab1', 'Query2', { Worksheet ws, TableAssembly table -> }, { Viewsheet vs ->
+         ((CrosstabVSAssembly) vs.getAssembly('Crosstab1')).getVSCrosstabInfo().getDesignAggregates()
+            .each { ((VSAggregateRef) it).setFormulaValue('Concat') }
+      })
+      mvtest = new MVTest(VS_ID)
+
+      when:
+      mvtest.executeVSWithoutMV(null, null, false, false)
+      mvtest.createMV(false)
+      mvtest.executeVS(null, null, false, false)
+      // [year][Concat(<column>)][values of the year][grand total]
+      Map<String, List<String>> listed = exported('Crosstab1').drop(2).findAll { it }.collect {
+         it.substring(1, it.length() - 1).split(/\]\[/, -1) as List<String>
+      }.groupBy { it[1] }.collectEntries { name, rows ->
+         [name, rows.collectMany { it[2].split(',') as List<String> }.findAll { it && it != '...' }]
+      }
+
+      then:
+      verifyAll {
+         mvtest.getMVHitInfo().containsAll(['Query2|TopMV'])
+         listed['Concat(QUANTITY)'].size() > 0
+         listed['Concat(QUANTITY)'].findAll { !(it ==~ /\d+/) } == []
+         listed['Concat(DISCOUNT)'].any { it.contains('.') }
+         mvtest.compareWithoutMV()
+      }
    }
 
    /**
