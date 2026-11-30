@@ -1,7 +1,7 @@
 """Add the pushed / in-memory pair worksheets of ws.md 8c step 5 to the ws storage zip, for Oracle, MySQL, Derby,
 PostgreSQL, SQL Server, DB2 and Informix (used by WSPair_Spec; see docs/test-gap-assessment/ws.md, section 8):
-DB/pairDates1_<db> (TS, DT), DB/pairDates2_<db> (TM, PDT, PD), DB/pairNumbers1_<db> (INT, DEC, CAT) and
-DB/pairNumbers2_<db> (BIG, RL).
+DB/pairDates1_<db> (TS, DT), DB/pairDates2_<db> (TM, PDT, PD), DB/pairNumbers1_<db> (INT, DEC, CAT),
+DB/pairNumbers2_<db> (BIG, RL), DB/pairStrings1_<db> (VS) and DB/pairStrings2_<db> (CH, DESC, BL).
 
 usage: python ws_pair_gen.py <src.zip> <dst.zip>
        src = the output of ws_dialect_gen.py (the step before this one in the zip chain, see the README),
@@ -23,7 +23,12 @@ Columns (PRODUCTS, one row per PRODUCT_ID):
   CAT CATEGORY_ID (the real column: double on Oracle, Derby, PostgreSQL, SQL Server, integer elsewhere)
   BIG a BIGINT (NUMBER(19) on Oracle) around 2^53 and 2^63 - 1
   RL  a REAL (as in ws_8b_gen.py: BINARY_FLOAT, SMALLFLOAT; DOUBLE on MySQL): 0.5 exact, 0.1 and 0.15 not, 1E10
-Operators: =, one of, <, <=, >, >=, between, is null, starting with (one number column), each also negated.
+  VS  a VARCHAR(20): abc twice, ABC, 'abc ', ' abc', '' (NULL on Oracle), a%c, a_c, O'Brien, the text 'null', abd
+  CH  a CHAR(5) (padded with blanks by the database; a VARCHAR on MySQL): ab, AB, Ab, abc, ' ab', abcde, ...
+  DESC DESCRIPTION (the real VARCHAR column, NULL for products 1, 15, 16)
+  BL  a boolean (NUMBER(1) on Oracle, BIT on SQL Server; not on DB2, where a CASE with TRUE / FALSE fails)
+Operators: =, one of, <, <=, >, >=, between, is null, starting with (one number column), contains and like (strings),
+each also negated.
 Condition values have no milliseconds (the condition dialog has none).
 """
 import importlib.util, os, sys
@@ -35,7 +40,7 @@ _spec.loader.exec_module(dg)
 b, g8 = dg.b, dg.g8
 ref, expr, physical, tdb, esc = b.ref, b.expr, b.physical, b.tdb, b.esc
 NAMES = b.NAMES
-EQUAL, ONE_OF, LESS, GREATER, BETWEEN, STARTING_WITH, IS_NULL = 1, 2, 3, 4, 5, 6, 8
+EQUAL, ONE_OF, LESS, GREATER, BETWEEN, STARTING_WITH, CONTAINS, IS_NULL, LIKE = 1, 2, 3, 4, 5, 6, 7, 8, 13
 
 TS = {1: '2020-02-29 00:00:00', 2: '2020-02-29 00:00:00', 3: '2020-02-29 13:45:30', 4: '2020-02-29 23:59:59.997',
       5: '2020-03-01 00:00:00', 6: '2020-03-01 00:00:00.500', 7: '2019-12-31 23:59:59', 8: '2021-01-01 12:00:00',
@@ -269,6 +274,83 @@ for n in NAMES:
             'big': (expr('BIG', case_sql(n, pid[0], BIG, big_lit), 'long'), 'long'),
             'rl': (expr('RL', case_sql(n, pid[0], RL, real_lit), 'float'), 'float')}
     add_sheets('pairNumbers', n, db, pid, cols, [('int', 'dec', 'cat'), ('big', 'rl')])
+
+# ---------------------------------------------------------------- strings and booleans (batch 3)
+# '' is NULL on Oracle; in memory "is null" also matches '' and the text 'null' (Condition.evaluate)
+VS = {1: 'abc', 2: 'abc', 3: 'ABC', 4: 'abc ', 5: ' abc', 6: '', 7: 'a%c', 8: 'a_c', 9: "O'Brien", 10: 'null',
+      11: 'abd'}
+# CHAR(5) is padded with blanks by the database
+CH = {1: 'ab', 2: 'ab', 3: 'AB', 4: 'abc', 5: 'a', 6: 'b', 7: ' ab', 8: 'abcde', 9: 'ab', 10: 'zz', 11: 'Ab'}
+BL = {1: True, 2: True, 3: False, 4: False, 5: True, 6: False, 7: True, 8: False, 9: True, 10: True, 11: False}
+
+
+def quote(v):
+    return "'%s'" % v.replace("'", "''")
+
+
+def vs_lit(n, v):
+    return ('CAST(%s AS VARCHAR2(20))' if n == 'Oracle' else
+            'CAST(%s AS CHAR(20))' if n == 'MySQL' else 'CAST(%s AS VARCHAR(20))') % quote(v)
+
+
+def ch_lit(n, v):
+    # MySQL has no CAST to a fixed CHAR: CAST AS CHAR(5) is a VARCHAR there
+    return 'CAST(%s AS CHAR(5))' % quote(v)
+
+
+def bl_lit(n, v):
+    if n == 'Oracle':
+        return 'CAST(%d AS NUMBER(1))' % int(v)
+    if n == 'SQLServer':
+        return 'CAST(%d AS BIT)' % int(v)
+    if n == 'Informix':
+        return "CAST('%s' AS BOOLEAN)" % ('t' if v else 'f')
+    return 'TRUE' if v else 'FALSE'
+
+
+OPS.update({
+    'vs': [('Eq', EQUAL, ['abc'], False),
+           ('EqUpper', EQUAL, ['ABC'], False),
+           ('EqTrail', EQUAL, ['abc '], False),
+           ('EqQuote', EQUAL, ["O'Brien"], False),
+           ('OneOf', ONE_OF, ['abc', 'abd'], False),
+           ('Lt', LESS, ['abc'], False),
+           ('Gt', GREATER, ['abc'], False),
+           ('Between', BETWEEN, ['a', 'abc'], False),
+           ('Null', IS_NULL, [], False),
+           ('Sw', STARTING_WITH, ['ab'], False),
+           ('SwUpper', STARTING_WITH, ['AB'], False),
+           ('Contains', CONTAINS, ['b'], False),
+           ('ContainsPct', CONTAINS, ['%'], False),
+           ('Like', LIKE, ['a_c'], False),
+           ('LikePct', LIKE, ['a%'], False)],
+    'ch': [('Eq', EQUAL, ['ab'], False),
+           ('OneOf', ONE_OF, ['ab', 'abc'], False),
+           ('Lt', LESS, ['ab'], False),
+           ('Gt', GREATER, ['ab'], False),
+           ('Null', IS_NULL, [], False),
+           ('Sw', STARTING_WITH, ['ab'], False),
+           ('Like', LIKE, ['ab'], False)],
+    'desc': [('Null', IS_NULL, [], False),
+             ('Sw', STARTING_WITH, ['C'], False),
+             ('Contains', CONTAINS, ['e'], False),
+             ('Like', LIKE, ['%E%'], False)],
+    'bl': [('EqTrue', EQUAL, ['true'], False),
+           ('EqFalse', EQUAL, ['false'], False),
+           ('Null', IS_NULL, [], False)],
+})
+
+for n in NAMES:
+    db, pm = tdb(n, 'PRODUCTS')
+    pid = pm['pid']
+    cols = {'vs': (expr('VS', case_sql(n, pid[0], VS, vs_lit), 'string'), 'string'),
+            'ch': (expr('CH', case_sql(n, pid[0], CH, ch_lit), 'string'), 'string'),
+            'desc': (ref(pm['desc']), 'string'),
+            'bl': (expr('BL', case_sql(n, pid[0], BL, bl_lit), 'boolean'), 'boolean')}
+    if n == 'DB2':
+        # a CASE with TRUE / FALSE fails on the DB2 test server (both tables only show the failed-query row)
+        del cols['bl']
+    add_sheets('pairStrings', n, db, pid, cols, [('vs',), ('ch', 'desc', 'bl')])
 
 
 def main():

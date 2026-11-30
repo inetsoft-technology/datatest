@@ -46,22 +46,22 @@ pdtOneOfNot        sql    (16) 6-18, 21-23
 pdtOneOf           sql    (9) 1-5, 19, 20, 24, 25
 pdtSwNot           sql    (25) 1-25 | memory (14) 1-6, 8, 13-16, 21-23 | #82270: starting with on a date pushed with the current date or time as the value; in memory a date-like value (2020-02) is parsed to a date first
 pdtSw              sql    (0)  | memory (11) 7, 9-12, 17-20, 24, 25 | #82270: starting with on a date pushed with the current date or time as the value; in memory a date-like value (2020-02) is parsed to a date first
-tmBetweenNot       failed (1) 999 | memory (4) 3, 4, 8, 11 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmBetween          failed (1) 999 | memory (7) 1, 2, 5-7, 9, 10 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmEqNot            failed (1) 999 | memory (8) 3-5, 7-11 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmEq               failed (1) 999 | memory (3) 1, 2, 6 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmGeNot            failed (1) 999 | memory (6) 1, 2, 6, 7, 9, 10 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmGe               failed (1) 999 | memory (5) 3-5, 8, 11 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmGtNot            failed (1) 999 | memory (7) 1, 2, 5-7, 9, 10 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmGt               failed (1) 999 | memory (4) 3, 4, 8, 11 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmLeNot            failed (1) 999 | memory (4) 3, 4, 8, 11 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmLe               failed (1) 999 | memory (7) 1, 2, 5-7, 9, 10 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmLtNot            failed (1) 999 | memory (5) 3-5, 8, 11 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmLt               failed (1) 999 | memory (6) 1, 2, 6, 7, 9, 10 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
+tmBetweenNot       sql    (4) 3, 4, 8, 11
+tmBetween          sql    (7) 1, 2, 5-7, 9, 10
+tmEqNot            sql    (9) 3-11
+tmEq               sql    (2) 1, 2
+tmGeNot            sql    (6) 1, 2, 6, 7, 9, 10
+tmGe               sql    (5) 3-5, 8, 11
+tmGtNot            sql    (7) 1, 2, 5-7, 9, 10
+tmGt               sql    (4) 3, 4, 8, 11
+tmLeNot            sql    (4) 3, 4, 8, 11
+tmLe               sql    (7) 1, 2, 5-7, 9, 10
+tmLtNot            sql    (5) 3-5, 8, 11
+tmLt               sql    (6) 1, 2, 6, 7, 9, 10
 tmNullNot          sql    (11) 1-11
 tmNull             sql    (14) 12-25
-tmOneOfNot         failed (1) 999 | memory (6) 4, 5, 7, 9-11 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
-tmOneOf            failed (1) 999 | memory (5) 1-3, 6, 8 | #82475: SQL Server TIME compared with a time value pushed to SQL fails
+tmOneOfNot         sql    (8) 4-11
+tmOneOf            sql    (3) 1-3
 tmSwNot            sql    (11) 1-11 | memory (9) 1, 2, 4-7, 9-11 | #82270: starting with on a date pushed with the current date or time as the value; in memory a date-like value (2020-02) is parsed to a date first
 tmSw               sql    (0)  | memory (2) 3, 8 | #82270: starting with on a date pushed with the current date or time as the value; in memory a date-like value (2020-02) is parsed to a date first
 tsBetweenNot       sql    (6) 6-11

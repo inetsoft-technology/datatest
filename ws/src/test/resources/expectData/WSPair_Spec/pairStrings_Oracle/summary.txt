@@ -1,0 +1,58 @@
+blEqFalseNot       sql    (6) 1, 2, 5, 7, 9, 10
+blEqFalse          sql    (5) 3, 4, 6, 8, 11
+blEqTrueNot        sql    (5) 3, 4, 6, 8, 11
+blEqTrue           sql    (6) 1, 2, 5, 7, 9, 10
+blNullNot          sql    (11) 1-11
+blNull             sql    (14) 12-25
+chEqNot            sql    (11) 1-11
+chEq               sql    (0) 
+chGtNot            sql    (4) 3, 5, 7, 11 | memory (2) 5, 7 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+chGt               sql    (7) 1, 2, 4, 6, 8-10 | memory (9) 1-4, 6, 8-11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+chLikeNot          sql    (11) 1-11
+chLike             sql    (0) 
+chLtNot            sql    (7) 1, 2, 4, 6, 8-10 | memory (9) 1-4, 6, 8-11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+chLt               sql    (4) 3, 5, 7, 11 | memory (2) 5, 7 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+chNullNot          sql    (11) 1-11
+chNull             sql    (14) 12-25
+chOneOfNot         sql    (11) 1-11
+chOneOf            sql    (0) 
+chSwNot            sql    (6) 3, 5-7, 10, 11 | memory (4) 5-7, 10 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+chSw               sql    (5) 1, 2, 4, 8, 9 | memory (7) 1-4, 8, 9, 11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+descContainsNot    sql    (3) 19, 23, 24
+descContains       sql    (19) 2-14, 17, 18, 20-22, 25
+descLikeNot        sql    (21) 2-14, 18-25 | memory (3) 19, 23, 24 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+descLike           sql    (1) 17 | memory (19) 2-14, 17, 18, 20-22, 25 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+descNullNot        sql    (22) 2-14, 17-25
+descNull           sql    (3) 1, 15, 16
+descSwNot          sql    (19) 2-9, 11, 12, 17-25
+descSw             sql    (3) 10, 13, 14
+vsBetweenNot       sql    (6) 3-5, 9-11 | memory (5) 4, 5, 9-11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsBetween          sql    (4) 1, 2, 7, 8 | memory (5) 1-3, 7, 8 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsContainsNot      sql    (5) 3, 7-10 | memory (3) 7, 8, 10 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsContainsPctNot   sql    (9) 1-5, 8-11
+vsContainsPct      sql    (1) 7
+vsContains         sql    (5) 1, 2, 4, 5, 11 | memory (7) 1-5, 9, 11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsEqNot            sql    (8) 3-5, 7-11 | memory (7) 4, 5, 7-11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsEqQuoteNot       sql    (9) 1-5, 7, 8, 10, 11
+vsEqQuote          sql    (1) 9
+vsEqTrailNot       sql    (9) 1-3, 5, 7-11
+vsEqTrail          sql    (1) 4
+vsEqUpperNot       sql    (9) 1, 2, 4, 5, 7-11 | memory (7) 4, 5, 7-11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsEqUpper          sql    (1) 3 | memory (3) 1-3 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsEq               sql    (2) 1, 2 | memory (3) 1-3 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsGtNot            sql    (7) 1-3, 5, 7-9 | memory (6) 1-3, 5, 7, 8 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsGt               sql    (3) 4, 10, 11 | memory (4) 4, 9-11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsLikeNot          sql    (6) 3-5, 9-11 | memory (5) 4, 5, 9-11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsLikePctNot       sql    (4) 3, 5, 9, 10 | memory (3) 5, 9, 10 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsLikePct          sql    (6) 1, 2, 4, 7, 8, 11 | memory (7) 1-4, 7, 8, 11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsLike             sql    (4) 1, 2, 7, 8 | memory (5) 1-3, 7, 8 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsLtNot            sql    (5) 1, 2, 4, 10, 11 | memory (7) 1-4, 9-11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsLt               sql    (5) 3, 5, 7-9 | memory (3) 5, 7, 8 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsNullNot          sql    (10) 1-5, 7-11
+vsNull             sql    (15) 6, 12-25
+vsOneOfNot         sql    (7) 3-5, 7-10 | memory (6) 4, 5, 7-10 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsOneOf            sql    (3) 1, 2, 11 | memory (4) 1-3, 11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsSwNot            sql    (6) 3, 5, 7-10 | memory (5) 5, 7-10 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsSwUpperNot       sql    (9) 1, 2, 4, 5, 7-11 | memory (5) 5, 7-10 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsSwUpper          sql    (1) 3 | memory (5) 1-4, 11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+vsSw               sql    (4) 1, 2, 4, 11 | memory (5) 1-4, 11 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation

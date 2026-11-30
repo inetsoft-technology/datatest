@@ -29,6 +29,14 @@ import spock.lang.Specification
 )
 class WSPair_Spec extends Specification {
    static final List<String> DBS = ['Oracle', 'MySQL', 'Derby', 'PostgreSQL', 'SQLServer', 'DB2', 'Informix']
+
+   /**
+    * the databases to run: all, or those listed in -Dpair.dbs (e.g. -Dpair.dbs=MySQL,Oracle) to rerun only some
+    */
+   static List<String> runDbs() {
+      String only = System.getProperty('pair.dbs')
+      return only ? DBS.findAll { only.split(',').contains(it) } : DBS
+   }
    static WorksheetTest wstest
    static String caseName
 
@@ -38,7 +46,7 @@ class WSPair_Spec extends Specification {
    static final Map<String, String> ALLOWED = allowed()
 
    /**
-    * every allowed difference of pairDates and pairNumbers; a case name stands for the case and its negation
+    * every allowed difference of the pair cases; a case name stands for the case and its negation
     */
    private static Map<String, String> allowed() {
       Map<String, String> map = [:]
@@ -51,26 +59,42 @@ class WSPair_Spec extends Specification {
       allow(sw, all, ['pdSw', 'pdtSw'])
       allow(sw, all - 'Oracle', ['tmSw'])
       allow(sw, ['Derby', 'PostgreSQL', 'Informix'], ['tsSw', 'dtSw'])
-      allow('#82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory', ['Oracle'],
-            ['dtEq', 'dtOneOf', 'dtLe', 'dtGt', 'dtBetween'])
-      allow('#82475: SQL Server TIME compared with a time value pushed to SQL fails', ['SQLServer'],
-            ['tmEq', 'tmOneOf', 'tmLt', 'tmLe', 'tmGt', 'tmGe', 'tmBetween'])
-      allow('#82477: TIME milliseconds ignored by = and one of in memory', ['MySQL', 'PostgreSQL', 'Informix'],
-            ['tmEq', 'tmOneOf'])
+      // #82475, #82476 (by day on both paths) and #82477 are fixed in 202611300028
+      String mysqlMs = 'the MySQL JDBC driver of the test (Connector/J 5.1) reads TIME(3) without the milliseconds, ' +
+         'so 00:00:00.500 is 00:00:00 in memory (driver rule; Connector/J 8 keeps them, see #82477)'
       String mysqlTime = 'MySQL compares the TIME(3) CASE expression with {t ...} as text: the row equal to the ' +
          'value is lost, IN gives no row (database rule)'
+      allow(mysqlMs, ['MySQL'], ['tmEq'])
       allow(mysqlTime, ['MySQL'], ['tmLe', 'tmGt', 'tmBetween'])
-      allow('#82477 and ' + mysqlTime, ['MySQL'], ['tmOneOf'])
+      allow(mysqlMs + '; ' + mysqlTime, ['MySQL'], ['tmOneOf'])
 
       // pairNumbers
       String numSw = '#82270: starting with on a number column: the value is converted to the column type (1 -> 1.0) ' +
          'on a double column, LIKE on a number fails on Derby, PostgreSQL, Informix'
       allow(numSw, ['Oracle', 'Derby', 'PostgreSQL', 'SQLServer', 'Informix'], ['catSw'])
       allow(numSw, ['Derby', 'PostgreSQL', 'Informix'], ['intSw'])
-      allow('#82378: in memory a BigDecimal above 2^53 (Oracle NUMBER(19)) is compared as a double', ['Oracle'],
-            ['bigEq', 'bigOneOf', 'bigLt', 'bigGe'])
       allow('DB2 compares a REAL with the condition value as DOUBLE: 0.1, 0.15 do not match (database rule)', ['DB2'],
             ['rlEqInexact', 'rlOneOf', 'rlGt'])
+
+      // pairStrings
+      String cs = '#78887 (documented in #79386): in memory strings are compared ignoring case ' +
+         '(string.compare.casesensitive=false), pushed they follow the database collation'
+      String trail = 'the database ignores trailing blanks in =, < and between (database rule)'
+      String pad = '#82548: in memory a CHAR(5) value is compared with its blank padding'
+      allow('#82547 [Dev feedback needed]: in memory is null also matches an empty string', all - 'Oracle', ['vsNull'])
+      List<String> vsCase = ['vsEq', 'vsEqUpper', 'vsOneOf', 'vsLt', 'vsGt', 'vsBetween', 'vsSw', 'vsSwUpper',
+                             'vsContains', 'vsLike', 'vsLikePct']
+      allow(cs, ['Oracle'], vsCase + ['chLt', 'chGt'])
+      allow(cs + '; ' + trail, ['Derby', 'DB2', 'Informix'], vsCase + ['vsEqTrail'])
+      allow(cs + '; PostgreSQL en_US collation order (database rule)', ['PostgreSQL'], vsCase)
+      allow('SQL Server ignores trailing blanks in =, <, between and LIKE (database rule)', ['SQLServer'],
+            ['vsEq', 'vsEqUpper', 'vsEqTrail', 'vsOneOf', 'vsGt', 'vsBetween', 'vsLike'])
+      allow(cs, ['Oracle', 'Derby', 'PostgreSQL', 'DB2', 'Informix'], ['chSw', 'descLike'])
+      allow(pad, ['Derby', 'PostgreSQL', 'SQLServer', 'DB2', 'Informix'], ['chEq', 'chOneOf'])
+      allow(pad, ['SQLServer', 'Informix'], ['chLike'])
+      allow(pad, ['SQLServer'], ['chGt'])
+      allow(pad + '; ' + cs, ['Derby', 'DB2', 'Informix'], ['chLt', 'chGt'])
+      allow(pad + '; ' + cs, ['PostgreSQL'], ['chGt'])
       return map
    }
 
@@ -94,7 +118,7 @@ class WSPair_Spec extends Specification {
       problems.isEmpty()
 
       where:
-      db << DBS
+      db << runDbs()
    }
 
    def 'pairNumbers_#db' () {
@@ -112,7 +136,26 @@ class WSPair_Spec extends Specification {
       problems.isEmpty()
 
       where:
-      db << DBS
+      db << runDbs()
+   }
+
+   def 'pairStrings_#db' () {
+      caseName = 'pairStrings_' + db
+      wstest = new WorksheetTest(caseName)
+      wstest.exportMergePlan = true
+      // VARCHAR (case, leading and trailing blanks, '', 'null', % and _, a quote) and CHAR(5) made by an SQL CASE on
+      // PRODUCT_ID 1-11 (NULL for the others), the real DESCRIPTION and a boolean (NUMBER(1) on Oracle); =, one of,
+      // <, >, between, is null, starting with, contains, like, each also negated.
+      wstest.executeWS('1^2^__NULL__^DB/pairStrings1_' + db, null, null)
+      wstest.executeWS('1^2^__NULL__^DB/pairStrings2_' + db, null, null)
+      List<String> problems = summarize(db, 'pairStrings1_' + db)
+
+      expect:
+      wstest.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << runDbs()
    }
 
    /**
@@ -154,6 +197,10 @@ class WSPair_Spec extends Specification {
          String path = ids(a) == '(1) 999' ? 'failed' :
             pushedPlan['where'] == 'true' ? 'sql' : 'memory'
          String reason = ALLOWED[table]
+
+         if(path == 'failed' && ids(b) == '(1) 999') {
+            problems << table + ': the query failed on both sides, the pair checks nothing'
+         }
 
          if(a == b) {
             lines << String.format('%-18s %-6s %s', case_, path, ids(a))

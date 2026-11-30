@@ -1,19 +1,19 @@
-dtBetweenNot       sql    (6) 5-8, 10, 11 | memory (5) 5-8, 11 | #82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory
-dtBetween          sql    (5) 1-4, 9 | memory (6) 1-4, 9, 10 | #82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory
-dtEqNot            sql    (9) 3-11 | memory (7) 4-8, 10, 11 | #82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory
-dtEq               sql    (2) 1, 2 | memory (4) 1-3, 9 | #82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory
+dtBetweenNot       sql    (5) 5-8, 11
+dtBetween          sql    (6) 1-4, 9, 10
+dtEqNot            sql    (7) 4-8, 10, 11
+dtEq               sql    (4) 1-3, 9
 dtGeNot            sql    (7) 1-3, 5, 7-9
 dtGe               sql    (4) 4, 6, 10, 11
-dtGtNot            sql    (8) 1-5, 7-9 | memory (9) 1-5, 7-10 | #82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory
-dtGt               sql    (3) 6, 10, 11 | memory (2) 6, 11 | #82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory
-dtLeNot            sql    (3) 6, 10, 11 | memory (2) 6, 11 | #82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory
-dtLe               sql    (8) 1-5, 7-9 | memory (9) 1-5, 7-10 | #82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory
+dtGtNot            sql    (9) 1-5, 7-10
+dtGt               sql    (2) 6, 11
+dtLeNot            sql    (2) 6, 11
+dtLe               sql    (9) 1-5, 7-10
 dtLtNot            sql    (4) 4, 6, 10, 11
 dtLt               sql    (7) 1-3, 5, 7-9
 dtNullNot          sql    (11) 1-11
 dtNull             sql    (14) 12-25
-dtOneOfNot         sql    (8) 3, 5-11 | memory (5) 5-8, 11 | #82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory
-dtOneOf            sql    (3) 1, 2, 4 | memory (6) 1-4, 9, 10 | #82476: Oracle DATE with a time of day compared exactly in SQL, by day in memory
+dtOneOfNot         sql    (5) 5-8, 11
+dtOneOf            sql    (6) 1-4, 9, 10
 dtSwNot            sql    (11) 1-11
 dtSw               sql    (0) 
 pdBetweenNot       sql    (11) 7, 9-12, 17-20, 24, 25
