@@ -447,6 +447,9 @@ class FreeExecution_Spec extends Specification {
 
    /**
     * test agg is none, then change to formula script rule
+    * Known red since #82408: the Total row of FreehandTable1 counts only the displayed groups
+    * (1343) and the baseline still has all the data (2651). The baseline waits for the answer
+    * on #82564.
     */
    def 'FSTopNTotal'() {
       caseName = specificationContext.currentIteration.name

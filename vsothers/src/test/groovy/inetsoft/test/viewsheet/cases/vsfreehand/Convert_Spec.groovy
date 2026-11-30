@@ -1,7 +1,6 @@
 package inetsoft.test.viewsheet.cases.vsfreehand
 
 import inetsoft.test.modules.VSCalcTest
-import spock.lang.Ignore
 import spock.lang.IgnoreRest
 import spock.lang.Specification
 
