@@ -266,12 +266,7 @@ for j, n in enumerate(NAMES):
 # left out: the query fails (the export would be the placeholder table or the rows read before the failure), or the
 # rows are database-defined
 LEFT_OUT = {
-    # bigNumbers: group by a SQL expression with Mode, the SQL text is run as JavaScript and fails (#82381); on Oracle
-    # it runs without an error as double arithmetic (19 groups) and is kept
-    'grpMode_MySQL': '#82381', 'grpMode_Derby': '#82381', 'grpMode_PostgreSQL': '#82381',
-    'grpMode_SQLServer': '#82381', 'grpMode_DB2': '#82381',
-    # numericEdge: SUM(INTEGER) pushed overflows (#82390)
-    'sumInt_Derby': '#82390', 'sumInt_SQLServer': '#82390', 'sumInt_DB2': '#82390',
+    # #82381 (grpMode_*) and #82390 (sumInt_*) are fixed in stylebi 202611300028; their tables are back
 }
 
 
