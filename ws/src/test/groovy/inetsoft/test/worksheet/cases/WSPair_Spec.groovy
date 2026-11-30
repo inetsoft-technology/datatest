@@ -95,6 +95,11 @@ class WSPair_Spec extends Specification {
       allow(pad, ['SQLServer'], ['chGt'])
       allow(pad + '; ' + cs, ['Derby', 'DB2', 'Informix'], ['chLt', 'chGt'])
       allow(pad + '; ' + cs, ['PostgreSQL'], ['chGt'])
+
+      // pairDst
+      allow('#82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is ' +
+            'moved one hour forward: the condition value when pushed, the column value in memory', all,
+            ['dsEqGap', 'dsOneOf', 'dsLt', 'dsGt'])
       return map
    }
 
@@ -149,6 +154,33 @@ class WSPair_Spec extends Specification {
       wstest.executeWS('1^2^__NULL__^DB/pairStrings1_' + db, null, null)
       wstest.executeWS('1^2^__NULL__^DB/pairStrings2_' + db, null, null)
       List<String> problems = summarize(db, 'pairStrings1_' + db)
+
+      expect:
+      wstest.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << runDbs()
+   }
+
+   def 'pairDst_#db' () {
+      caseName = 'pairDst_' + db
+      wstest = new WorksheetTest(caseName)
+      wstest.exportMergePlan = true
+      // timestamps around the 2021 daylight saving changes of America/New_York (02:00-02:59 on 2021-03-14 do not
+      // exist, 01:00-01:59 on 2021-11-07 happen twice), read with that JVM time zone; restored afterwards because the
+      // other specs of the fork share the JVM
+      TimeZone saved = TimeZone.getDefault()
+      List<String> problems
+
+      try {
+         TimeZone.setDefault(TimeZone.getTimeZone('America/New_York'))
+         wstest.executeWS('1^2^__NULL__^DB/pairDst1_' + db, null, null)
+         problems = summarize(db, 'pairDst1_' + db)
+      }
+      finally {
+         TimeZone.setDefault(saved)
+      }
 
       expect:
       wstest.compareData(null)

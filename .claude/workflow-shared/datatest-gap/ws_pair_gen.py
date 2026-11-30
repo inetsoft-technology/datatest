@@ -1,7 +1,8 @@
 """Add the pushed / in-memory pair worksheets of ws.md 8c step 5 to the ws storage zip, for Oracle, MySQL, Derby,
 PostgreSQL, SQL Server, DB2 and Informix (used by WSPair_Spec; see docs/test-gap-assessment/ws.md, section 8):
 DB/pairDates1_<db> (TS, DT), DB/pairDates2_<db> (TM, PDT, PD), DB/pairNumbers1_<db> (INT, DEC, CAT),
-DB/pairNumbers2_<db> (BIG, RL), DB/pairStrings1_<db> (VS) and DB/pairStrings2_<db> (CH, DESC, BL).
+DB/pairNumbers2_<db> (BIG, RL), DB/pairStrings1_<db> (VS), DB/pairStrings2_<db> (CH, DESC, BL) and
+DB/pairDst1_<db> (DS).
 
 usage: python ws_pair_gen.py <src.zip> <dst.zip>
        src = the output of ws_dialect_gen.py (the step before this one in the zip chain, see the README),
@@ -27,6 +28,8 @@ Columns (PRODUCTS, one row per PRODUCT_ID):
   CH  a CHAR(5) (padded with blanks by the database; a VARCHAR on MySQL): ab, AB, Ab, abc, ' ab', abcde, ...
   DESC DESCRIPTION (the real VARCHAR column, NULL for products 1, 15, 16)
   BL  a boolean (NUMBER(1) on Oracle, BIT on SQL Server; not on DB2, where a CASE with TRUE / FALSE fails)
+  DS  a TIMESTAMP around the 2021 daylight saving changes of America/New_York (the case runs in that JVM time zone):
+      02:00 and 02:30 on 2021-03-14 do not exist, 01:00 and 01:30 on 2021-11-07 happen twice
 Operators: =, one of, <, <=, >, >=, between, is null, starting with (one number column), contains and like (strings),
 each also negated.
 Condition values have no milliseconds (the condition dialog has none).
@@ -351,6 +354,27 @@ for n in NAMES:
         # a CASE with TRUE / FALSE fails on the DB2 test server (both tables only show the failed-query row)
         del cols['bl']
     add_sheets('pairStrings', n, db, pid, cols, [('vs',), ('ch', 'desc', 'bl')])
+
+# ---------------------------------------------------------------- daylight saving time (batch 4)
+# The case runs with the JVM time zone America/New_York (WSPair_Spec.pairDst): on 2021-03-14 the clock jumps from
+# 02:00 to 03:00 (02:00-02:59 do not exist), on 2021-11-07 it goes back from 02:00 to 01:00 (01:00-01:59 twice).
+DS = {1: '2021-03-14 01:59:59', 2: '2021-03-14 02:00:00', 3: '2021-03-14 02:30:00', 4: '2021-03-14 03:00:00',
+      5: '2021-11-07 00:59:59', 6: '2021-11-07 01:00:00', 7: '2021-11-07 01:30:00', 8: '2021-11-07 02:00:00',
+      9: '2021-03-14 00:00:00', 10: '2021-11-07 00:00:00', 11: '2021-03-13 02:30:00'}
+
+OPS['ds'] = [('EqGap', EQUAL, [ts('2021-03-14 02:30:00')], False),
+             ('EqDup', EQUAL, [ts('2021-11-07 01:30:00')], False),
+             ('OneOf', ONE_OF, [ts('2021-03-14 02:00:00'), ts('2021-03-14 03:00:00')], False),
+             ('Lt', LESS, [ts('2021-03-14 03:00:00')], False),
+             ('Gt', GREATER, [ts('2021-03-14 02:00:00')], False),
+             ('Ge', GREATER, [ts('2021-11-07 01:00:00')], True),
+             ('Between', BETWEEN, [ts('2021-11-07 01:00:00'), ts('2021-11-07 02:00:00')], False)]
+
+for n in NAMES:
+    db, pm = tdb(n, 'PRODUCTS')
+    pid = pm['pid']
+    add_sheets('pairDst', n, db, pid, {'ds': (expr('DS', case_sql(n, pid[0], DS, ts_lit), 'timeInstant'),
+                                              'timeInstant')}, [('ds',)])
 
 
 def main():
