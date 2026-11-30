@@ -234,8 +234,8 @@ sheets = []
 
 
 def add_sheets(name, n, db, pid, cols, parts):
-    """one worksheet DB/<name><part>_<n> per part: each must run in less than the 3 minutes a runtime worksheet
-    lives without a heartbeat"""
+    """one worksheet DB/<name><part>_<n> per part (split when the test sent no heartbeat and a runtime worksheet
+    expired after 3 minutes)"""
     for part, part_cols in enumerate(parts, 1):
         out = []
         primary = None

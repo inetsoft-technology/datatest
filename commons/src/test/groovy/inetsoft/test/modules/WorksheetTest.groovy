@@ -114,8 +114,12 @@ class WorksheetTest {
       principal = principal ?: admin
       ThreadContext.setContextPrincipal(principal)
       admin.setIgnoreLogin(true)
+      // the previous worksheet of this JVM gets no more heartbeats and is recycled as usual
+      worksheetResource?.stopHeartbeat()
       worksheetResource = new RuntimeWorksheetResource(actionEventsUtil.openWorksheetEvent(asset_id))
       worksheetResource.initRuntimeWS(principal)
+      // a runtime worksheet without a heartbeat for 3 minutes is disposed, even while it is exported
+      worksheetResource.startHeartbeat(principal)
    }
 
    /**

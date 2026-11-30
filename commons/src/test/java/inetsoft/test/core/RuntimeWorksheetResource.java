@@ -14,6 +14,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
 import java.util.HashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public class RuntimeWorksheetResource {
    public RuntimeWorksheetResource(OpenWorksheetEvent openWorksheetEvent) {
@@ -58,6 +61,45 @@ public class RuntimeWorksheetResource {
       }
    }
    
+   /**
+    * Refresh the heartbeat of the runtime worksheet every minute, as the composer does while a
+    * worksheet is open (TouchAssetService.touchAsset), until stopHeartbeat is called. Without
+    * it the recycle task disposes a runtime sheet whose last heartbeat is older than
+    * RuntimeSheet.getHeartbeatTimeout (3 minutes), and an export that runs longer fails.
+    */
+   public synchronized void startHeartbeat(Principal principal) {
+      stopHeartbeat();
+
+      if(runtimeId == null) {
+         return;
+      }
+
+      final String id = runtimeId;
+      heartbeat = Executors.newSingleThreadScheduledExecutor(r -> {
+         Thread thread = new Thread(r, "datatest-ws-heartbeat");
+         thread.setDaemon(true);
+         return thread;
+      });
+      heartbeat.scheduleAtFixedRate(() -> {
+         try {
+            worksheetService().getSheet(id, principal).access(false);
+         }
+         catch(Exception e) {
+            System.err.println("Heartbeat of worksheet " + id + " failed: " + e);
+         }
+      }, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
+   }
+
+   /**
+    * Stop refreshing the heartbeat; the runtime worksheet is then recycled as usual.
+    */
+   public synchronized void stopHeartbeat() {
+      if(heartbeat != null) {
+         heartbeat.shutdownNow();
+         heartbeat = null;
+      }
+   }
+
    private void closeWorksheet(String runtimeId) {
       if(runtimeId != null) {
          try {
@@ -99,6 +141,8 @@ public class RuntimeWorksheetResource {
       return ConfigurationContext.getContext().getSpringBean(type);
    }
    
+   private static final long HEARTBEAT_SECONDS = 60;
    private final OpenWorksheetEvent openWorksheetEvent;
    private String runtimeId;
+   private ScheduledExecutorService heartbeat;
 }

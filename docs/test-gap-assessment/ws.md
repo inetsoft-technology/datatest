@@ -415,7 +415,7 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 - 结果：下推与内存全部一致，只有 WeekOfYear 在 Oracle、PostgreSQL（DATE、TIMESTAMP 列）和 MySQL（TIMESTAMP 列）上不一致（#82200，基线保留现状）。哪张表下推与声明一致：MySQL、SQL Server 的 intersect、minus，Derby、Informix 的集合运算，MySQL、Derby 的 full join，Informix 的 join 都在内存；没有 SQL 函数的日期级别在内存。
 - `multi_distinct`：`sqlhelper.xml` 声明 Derby 不支持，但代码里没有读这个声明，Derby 照常下推多个 COUNT(DISTINCT)，结果正确。
 - intersect、minus 的"保留重复行"在对话框里只对 union 可用，所以只测去重版；Oracle 上手写成不去重会生成 11g 不支持的 `INTERSECT ALL`。DATE 列在分组对话框里没有小时、分、秒级别，所以时间级别只测 TIMESTAMP 列（Derby 对 DATE 取小时会报错）。
-- 测试框架不发心跳，运行时 worksheet 3 分钟后过期（`RuntimeSheet.isTimeout`），单个 worksheet 要在 3 分钟内跑完，所以日期分成 3 个 worksheet，join 按库分成 2 个。
+- 运行时 worksheet 3 分钟没有心跳就被回收（`RuntimeSheet.isTimeout`）。`WorksheetTest` 现在每分钟刷新打开的 worksheet 的心跳（同产品前端的 `TouchAssetService.touchAsset`），单个 worksheet 不再受 3 分钟限制；日期分成 3 个 worksheet、join 按库分成 2 个是在此之前拆的，保留。
 
 **成对对照（`WSPair_Spec.pairDates_<库>`、`pairNumbers_<库>`、`pairStrings_<库>`，`WSPairDst_Spec.pairDst_<库>`（单独 JVM），worksheet `DB/pairDates1_<库>`、`DB/pairDates2_<库>`、`DB/pairNumbers1_<库>`、`DB/pairNumbers2_<库>`、`DB/pairStrings1_<库>`、`DB/pairStrings2_<库>`、`DB/pairDst1_<库>`，由 `ws_pair_gen.py` 生成）：** 每个条件建两张表：下推版；内存版是同一张表，把条件和一个永不为真的隐藏脚本列条件用 OR 连起来，整组条件留在内存，作用在同一列上（plan 为 `where: false`；不用脚本列副本，因为 Oracle DATE 的副本会丢掉时分秒）。spec 逐对比较，差异只允许出现在白名单 `ALLOWED` 里（写明 bug 号或数据库规则）；每个库只存一个 `summary.txt` 作基线（每对保留的 PRODUCT_ID、下推还是内存、查询失败标为 failed），表文件移到导出目录的 `tables/` 下，不比较。第一批：用 SQL CASE 造的 TIMESTAMP、DATE、TIME 列（含重复值、NULL、午夜、闰日、毫秒、跨日、跨年，Oracle 的 DATE 带时分秒），以及真实的 PRODUCE_DATETIME、PRODUCE_DATE；运算为 =、one of、<、<=、>、>=、between、is null、starting with 及其取反；覆盖 7 个服务器库。第二批：同样造的 INTEGER（0、负数、重复值、±2147483647）、DECIMAL(12,4)（2.5 与 2.5000、1 与 1.0000、0.1、-0.0001、12345678.9999）、BIGINT（2^53 附近和 2^63-1，Oracle 为 NUMBER(19)）、REAL（0.5 精确，0.1、0.15 不精确，1E10），以及真实的 CATEGORY_ID；starting with 只在 INTEGER 和 CATEGORY_ID 上。第三批：VARCHAR（重复值、大小写、前后空格、空串、`%`、`_`、引号、文本 `null`）、CHAR(5)、真实的 DESCRIPTION 和布尔列（Oracle 为 NUMBER(1)，DB2 测试库上带 TRUE/FALSE 的 CASE 执行失败，不放），运算加上 contains、like。第四批：纽约 2021 年夏令时切换前后的时间戳（3 月 14 日 02:00～02:59 不存在，11 月 7 日 01:00～01:59 出现两次），用例执行时把 JVM 时区设为 America/New_York，结束后恢复。
 - 结果（`202611300028` 构建）：时间戳、DATE 列全部一致，时间戳列也与按 SQL 语义独立算出的结果一致；is null 和取反对 NULL 的处理都正确。
@@ -439,7 +439,6 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 **需要用户决定：**
 - `ensure-db-server` 的等待和重试是否足够（严格模式下数据库不可用会让 CI 变红）。
 - ws 的 CI 是否改为定时运行、失败挡合入、加入 Jenkins。
-- `WorksheetTest` 是否在执行中刷新运行时 worksheet 的心跳（现在单个 worksheet 超过 3 分钟会被释放）。
 
 **严格模式的漏洞（G1）：** LIVE 模式下查询失败时，产品不抛异常，返回失败查询的占位表（数字 999.99 或 999，字符串 XXXXX，`AssetQuery.getDesignTableLens(vars, true)`），错误只作为一条警告（`common.table.getDataFailed`）。`WorksheetTest` 把占位表当正常结果导出，用例照常通过。现有基线里 `specialChar/sqlserver.txt` 就是占位行：2024-08 的基线有 11 行数据，2025-11-25 更新基线时变成占位行；原因是 SQL Server 测试库没有数据库 `test.1`（表 `"test.1".dbo."test.tb"` 不存在，`sys.databases` 里没有）；本地测试服务器与 CI 用同一镜像 `inetsoft-dbs-sqlserver:2017`，CI 上同样没有。暂不处理。vpm 的 `disable default connection in worksheet` 两个占位基线是有意的（禁用连接后查询应失败），它走 `AdditionalConnectionTest`，不经过 `WorksheetTest`。
 

@@ -246,8 +246,8 @@ def keep(assemblies):
 
 
 g8.NOW = b.NOW
-# two worksheets: a runtime worksheet without a heartbeat expires after 3 minutes, and all seven databases in one took
-# about that long
+# two worksheets: split when the test sent no heartbeat and a runtime worksheet expired after 3 minutes; all seven
+# databases in one took about that long
 VT2 = ('SQLServer', 'DB2', 'Informix')
 
 

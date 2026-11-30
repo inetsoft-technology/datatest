@@ -375,7 +375,7 @@ class WSMultiDB_Spec extends Specification {
       wstest = new WorksheetTest(caseName)
       wstest.exportMergePlan = true
       // the tables of variableTypes on SQL Server, DB2 and Informix (one worksheet with all seven databases ran longer
-      // than a runtime worksheet lives without a heartbeat, 3 minutes)
+      // than a runtime worksheet lived without a heartbeat, 3 minutes, before WorksheetTest sent one)
       def params = [vInt: 2 as Integer, vInts: [2, 4] as Object[], vShort: 2 as Short, vByte: 2 as Byte,
                     vLong: 2L, vDbl: 2.0d, vStr: '2', vHalf: 2.5d, vD15: 0.15d, vF15: 0.15f, vChar: 'N',
                     vBig: 9007199254740995L]
@@ -449,7 +449,7 @@ class WSMultiDB_Spec extends Specification {
       wstest = new WorksheetTest(caseName)
       wstest.exportMergePlan = true
       // the tables of dialectJoins on SQL Server, DB2 and Informix (all seven in one worksheet took about 3 minutes,
-      // as long as a runtime worksheet lives without a heartbeat).
+      // as long as a runtime worksheet lived before WorksheetTest sent a heartbeat).
       wstest.executeWS('1^2^__NULL__^DB/dialectJoins2', null, null)
 
       expect:
@@ -509,8 +509,8 @@ class WSMultiDB_Spec extends Specification {
       caseName =  specificationContext.currentIteration.name
       wstest = new WorksheetTest(caseName)
       wstest.exportMergePlan = true
-      // the time levels on a TIMESTAMP column (a separate worksheet: a runtime worksheet expires after 3 minutes
-      // without a heartbeat, and the test sends none).
+      // the time levels on a TIMESTAMP column (a separate worksheet, split when the test sent no heartbeat and a
+      // runtime worksheet expired after 3 minutes).
       wstest.executeWS('1^2^__NULL__^DB/dialectTimes', null, null)
 
       expect:

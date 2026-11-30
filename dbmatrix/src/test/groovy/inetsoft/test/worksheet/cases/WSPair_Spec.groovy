@@ -116,7 +116,7 @@ class WSPair_Spec extends Specification {
       wstest.exportMergePlan = true
       // TIMESTAMP, DATE and TIME columns made by an SQL CASE on PRODUCT_ID 1-11 (NULL for the others) and the real
       // PRODUCE_DATETIME, PRODUCE_DATE; =, one of, <, <=, >, >=, between, is null, starting with, each also negated.
-      // two worksheets: each must run in less than the 3 minutes a runtime worksheet lives without a heartbeat
+      // two worksheets (split when the test sent no heartbeat and a runtime worksheet expired after 3 minutes)
       wstest.executeWS('1^2^__NULL__^DB/pairDates1_' + db, null, null)
       wstest.executeWS('1^2^__NULL__^DB/pairDates2_' + db, null, null)
       List<String> problems = summarize(wstest, db, 'pairDates1_' + db)
