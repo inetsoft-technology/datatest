@@ -144,7 +144,7 @@
 | 收紧 `allowedDiff`（G21） | 已做：按列声明（`cols`/`todoCols`），见 probe 文档 §6 | 名单内组件的其余列必须一致 | — |
 | 转换来源扩展（G7） | 新建 vs（3–5 个）：以另一个 vs 组件为源、`sortOthersLast=false`、外层维度带 Others 的 TopN、Mode/Variance/StandardDeviation/Product/NthSmallest/PthPercentile/Correlation、百分比四种组合（Java 已做）、空布局 | 转换后数据与原组件一致（用 `checkConvert`） | G21 已收紧；Java 的 `CalcTableVSAQueryPathAgreementTest` 已覆盖百分比和 TopN 总计两条路径的对照 |
 | 选择/刷选交互（G6） | 对 `CM11_1_1`、`CM11_1_2` 用图表刷选事件（`brushOnChart`）刷选再导出 | 刷选后 Crosstab 和它上面的 Freehand 表都刷新，取消刷选后回到原样（已做：`Interaction_Spec`，无基线，期望值从同状态的 Crosstab 读出，结论：刷新正确） | `ActionEventsUtil` 只建打开事件，选择列表/选择树的选择事件 datatest 没有实现（`RuntimeViewsheetResource` 只有图表刷选和 Show Details），需要时要先在 commons 里实现 |
-| 清理孤儿与 ignore（G8） | 4 个孤儿 vs 已删除（2026-11-27）；`VSScriptEffect` 按 Bug #58711 重新设计；`CroTable2` 的 sleep 已去掉（2026-11-27） | 孤儿场景被测到；CroTable2 不再因机器速度失败 | — |
+| 清理孤儿与 ignore（G8） | 4 个孤儿 vs 已删除（2026-11-27）；`VSScriptEffect` 已放开（Bug #58711 已在 13.6 修复，用例能跑；`Crosstab1` 有 5 行差异登记为 `todoCols`，原因未分析，2026-11-30）；`CroTable2` 的 sleep 已去掉（2026-11-27） | 孤儿场景被测到；CroTable2 不再因机器速度失败 | — |
 | 数据源扩展（G9） | cube/OLAP 源；pageAfter | 取值与分页 | Freehand over cube 是否支持未验证 |
 | 函数面（G19） | 新建 vs（3–5 个）：统计类、取值类、双列类、脚本控制流（if/var/空值/除零）、`q2[...]` | 各函数在 Freehand 的取值；期望值在单测里手算，这里只比接线 | 依赖 G1 的 TXT 基线 |
 | 特殊列（G20） | 新建 vs（3–4 个）：Aggregate/默认类型 calcfield，返回 string/number/date，分别作分组、汇总、明细；日期型 calcfield 分组；同样的交叉表做转换 | calcfield 取值；先/后聚合时机 | 依赖 `checkConvert` |
