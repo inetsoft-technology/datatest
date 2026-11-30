@@ -70,7 +70,7 @@ viewsheet 的数据最终落在 worksheet 表上，ws 里已发现的下推与�
 2. 对两份组件做同样的选择或交互，比较结果；差异只允许出现在白名单里（写 bug 号或数据库规则）；每个库存一个汇总基线。
 3. 期望值另按 SQL 语义独立计算核对。
 4. 覆盖 7 个服务器库（Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix），ClickHouse 待扩充数据后再做。
-5. 单个运行时 worksheet 不超过 3 分钟（测试框架不发心跳）。
+5. 运行时 worksheet 的心跳由 `WorksheetTest` 刷新；vs 用的 `ViewsheetTest` 是否同样需要，开始时先确认。
 6. 用例放在 `dbmatrix` 模块，共用 `dbmatrix-storage.zip` 里 `DB/` 下的 worksheet 和数据源；`WSPair_Spec` 的比较与白名单逻辑届时抽到 commons 共用；用例与测试点补进 `dbmatrix/README.md`。
 
 ## 建议顺序

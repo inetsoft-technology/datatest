@@ -2,7 +2,7 @@
 
 同一场景在每个测试库上执行，比较**下推到 SQL** 与**内存计算**的结果。何时运行、怎么运行见根目录 `README.md` 的 "dbmatrix Module"。现在只有 worksheet 用例；viewsheet 的下推与内存对照（`docs/test-gap-assessment/vs-pushdown-plan.md`）以后也放在这里，共用 `dbmatrix-storage.zip` 里 `DB/` 下的 worksheet 和数据源。
 
-库：Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix（7 个服务器库），ClickHouse 只有 `clickhouseSamples`。
+库：Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix（7 个服务器库），ClickHouse 只有 `clickhouseSamples`，H2 只有 `h2Samples`。
 
 ## 1. 两种比对方式
 
@@ -33,7 +33,7 @@
 | numericEdge | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8b |
 | hourGroup | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8b |
 | variableCache | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8b |
-| variableTypes / variableTypes2 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G12（前 4 库 / 后 3 库，单个 worksheet 不超过 3 分钟） |
+| variableTypes / variableTypes2 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G12（前 4 库 / 后 3 库） |
 | subqueryConditions | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G12 |
 | avgInteger | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G12 |
 | dialectSetOps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
@@ -45,6 +45,7 @@
 | dialectTimes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | WSPair_Spec pairDates / pairNumbers / pairStrings，WSPairDst_Spec pairDst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 成对对照 |
 | clickhouseSamples | 只有 ClickHouse（`default.base_type`） |  |  |  |  |  |  | G8、G11 |
+| h2Samples | 只有 H2（数据源 Access，H2 自带的 ORDERS、CUSTOMERS） |  |  |  |  |  |  | G11 |
 
 G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算和 full join 在 `dialectSetOps`、`dialectJoins2` 里。来源一栏对应 `docs/test-gap-assessment/ws.md` 的 G8、G11、G12、8b 和第 8 节（方言执行检查、成对对照）。
 
@@ -81,6 +82,7 @@ G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算
 | dialectTimestamps | TIMESTAMP 列上的各日期级别 | #82200 |
 | dialectTimes | TIMESTAMP 列上的各时间级别 | — |
 | clickhouseSamples | G8、G11 中在 ClickHouse 上不同的场景：大小写、通配符、尾部空格、空串、`>=` join、full join、集合运算、统计、top | #82263、#82264；#82307 协方差 SQL 被 ClickHouse 拒绝（该表不放） |
+| h2Samples | G11 的日期分组（120 个订单的 WeekOfYear、DayOfWeek、Week、Quarter，另有脚本副本版）和 max rows（top、distinct、groupSort、groupMem，前三个与 CUSTOMERS 做 join）在 H2 上的执行路径和结果 | 不是差异：h2 没有日期函数、不支持 maxrows，分组、排序、限行都在内存做（plan 记录），结果与 JDBC 读出的数据独立计算一致 |
 
 ## 4. WSPair_Spec、WSPairDst_Spec 列类型 × 运算符
 
@@ -120,6 +122,6 @@ G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算
 
 - worksheet 由 `.claude/workflow-shared/datatest-gap/` 的生成脚本写进 zip（生成链见该目录 README）：链的输出就是 `src/test/resources/config/dbmatrix-storage.zip`，再用 `ws_dbmatrix_split.py` 得到 ws 模块的 `wsStorage.zip`。改过 zip 要先 `./mvnw clean -Pdbmatrix -pl dbmatrix`。
 - 每个 spec 在新的 JVM 里运行（pom 里 `reuseForks=false`）：`WSPairDst_Spec` 把 JVM 时区设成 America/New_York，必须在该 JVM 读任何数据库日期之前设置；中途切换时，之前创建的对象保留旧时区，下推条件会整体偏移，所以不能和其他用例共用 JVM。
-- 单个运行时 worksheet 要在 3 分钟内跑完（测试不发心跳），所以有的场景拆成两个 worksheet（`variableTypes2`、`dialectJoins2`，成对对照每类两个）。
+- `WorksheetTest` 每分钟刷新打开的 worksheet 的心跳，单个 worksheet 不受 3 分钟限制。有的场景拆成两个 worksheet（`variableTypes2`、`dialectJoins2`，成对对照每类两个）是在此之前做的，保留。
 - bug 修复后：`WSMultiDB_Spec` 更新对应基线和用例注释；`WSPair_Spec` 删掉 `ALLOWED` 的条目并更新 `summary.txt`。同时更新本文件第 3、4 节。
 - 新增用例或测试点时，在本文件第 2-4 节补上对应的行。

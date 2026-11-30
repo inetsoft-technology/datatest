@@ -236,6 +236,25 @@ class WSMultiDB_Spec extends Specification {
       wstest.compareData(null)
    }
 
+   def 'h2Samples' () {
+      caseName =  specificationContext.currentIteration.name
+      wstest = new WorksheetTest(caseName)
+      wstest.exportMergePlan = true
+      // H2 (data source Access, datacomposition: ORDERS ORDERNO 1-120, CUSTOMERS 1-20; not the server databases' data),
+      // the G11 date grouping and max rows cases; every table matches a computation from the rows read with JDBC.
+      // sqlhelper.xml declares no date functions for h2, so H2_<option> groups in memory like H2_<option>NoSQL (plan:
+      // group by false) and gives the in-memory values: WeekOfYear with Sunday weeks, the week of January 1 is week 1.
+      // maxrows is unsupported for h2: top (ORDERNO descending, max 5 -> 116-120), distinct (CUSTOMER_ID descending,
+      // max 5 -> 16-20) and groupSort (Count by CUSTOMER_ID descending, max 3 -> 18, 19, 20) sort and cut in memory
+      // (plan: sort false); groupMem (Mode, never SQL) keeps groups 1, 2, 3. The joins with CUSTOMERS run in memory and
+      // keep the same rows from run to run.
+      // Worksheet from ws_h2_gen.py. It reads a copy of the H2 file in dbmatrix/target/H2Data (see the pom).
+      wstest.executeWS('1^2^__NULL__^DB/h2Samples', null, null)
+
+      expect:
+      wstest.compareData(null)
+   }
+
    // ws.md section 8b: database semantics that can differ between databases, or between SQL and memory.
    // Worksheets from .claude/workflow-shared/datatest-gap/ws_8b_gen.py; tables whose query fails are left out
    // there (LEFT_OUT, with the bug numbers).
@@ -375,7 +394,7 @@ class WSMultiDB_Spec extends Specification {
       wstest = new WorksheetTest(caseName)
       wstest.exportMergePlan = true
       // the tables of variableTypes on SQL Server, DB2 and Informix (one worksheet with all seven databases ran longer
-      // than a runtime worksheet lives without a heartbeat, 3 minutes)
+      // than a runtime worksheet lived without a heartbeat, 3 minutes, before WorksheetTest sent one)
       def params = [vInt: 2 as Integer, vInts: [2, 4] as Object[], vShort: 2 as Short, vByte: 2 as Byte,
                     vLong: 2L, vDbl: 2.0d, vStr: '2', vHalf: 2.5d, vD15: 0.15d, vF15: 0.15f, vChar: 'N',
                     vBig: 9007199254740995L]
@@ -449,7 +468,7 @@ class WSMultiDB_Spec extends Specification {
       wstest = new WorksheetTest(caseName)
       wstest.exportMergePlan = true
       // the tables of dialectJoins on SQL Server, DB2 and Informix (all seven in one worksheet took about 3 minutes,
-      // as long as a runtime worksheet lives without a heartbeat).
+      // as long as a runtime worksheet lived before WorksheetTest sent a heartbeat).
       wstest.executeWS('1^2^__NULL__^DB/dialectJoins2', null, null)
 
       expect:
@@ -509,8 +528,8 @@ class WSMultiDB_Spec extends Specification {
       caseName =  specificationContext.currentIteration.name
       wstest = new WorksheetTest(caseName)
       wstest.exportMergePlan = true
-      // the time levels on a TIMESTAMP column (a separate worksheet: a runtime worksheet expires after 3 minutes
-      // without a heartbeat, and the test sends none).
+      // the time levels on a TIMESTAMP column (a separate worksheet, split when the test sent no heartbeat and a
+      // runtime worksheet expired after 3 minutes).
       wstest.executeWS('1^2^__NULL__^DB/dialectTimes', null, null)
 
       expect:

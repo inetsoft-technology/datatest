@@ -215,14 +215,15 @@ def keep(assemblies):
 
 g8.NOW = b.NOW
 sheets = [g8.worksheet('DB/dialectSetOps', 'unionCat_Oracle', keep(setops)),
-          # joins in two worksheets (all seven databases took about 3 minutes, as long as a runtime worksheet lives)
+          # joins in two worksheets (all seven databases took about 3 minutes, as long as a runtime worksheet lived
+          # before WorksheetTest sent a heartbeat)
           g8.worksheet('DB/dialectJoins', 'inner_Oracle', keep(by_db(joins, J2, False))),
           g8.worksheet('DB/dialectJoins2', 'inner_SQLServer', keep(by_db(joins, J2, True))),
           g8.worksheet('DB/dialectOrderBy', 'sortHidden_Oracle', keep(orderby)),
           g8.worksheet('DB/dialectGroupBy', 'grpExpr_Oracle', keep(grp)),
           g8.worksheet('DB/dialectDates', 'odYear_Oracle', keep(dates)),
-          # three worksheets: a runtime worksheet without a heartbeat expires after 3 minutes, so each one must run in
-          # less (RuntimeSheet.isTimeout; the test framework sends no heartbeat)
+          # three worksheets: split when the test framework sent no heartbeat and a runtime worksheet expired after
+          # 3 minutes (RuntimeSheet.isTimeout); WorksheetTest refreshes the heartbeat now
           g8.worksheet('DB/dialectTimestamps', 'pdtYear_Oracle', keep(stamps)),
           g8.worksheet('DB/dialectTimes', 'pdtHour_Oracle', keep(times))]
 
