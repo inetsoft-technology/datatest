@@ -507,10 +507,11 @@ class TopMV_TableStructures_Spec extends Specification {
    // Query2 is the rotated table of Query1, an embedded table grouped by Year(ORDER_DATE),
    // DISCOUNT, PAID. A rotated column holds values of different types; its MV stored them as
    // text (numbers without their type, dates with ".0", string order). No MV is built on a
-   // rotated table now, only on the table before the rotation (#82323). rotate1 is then the
-   // same as without MV in every component. In rotate2 the table is the same; its selection list
-   // still differs in the order and the state of the values (#82323 back in Feedback), so only
-   // the table is compared. No golden files: the checks are on the MV run.
+   // rotated table now, only on the table before the rotation (#82323). Both viewsheets are then
+   // the same as without MV in every component. A selection list on a mixed-type rotated column
+   // lists numbers, then dates, then the others, every value compatible with nothing selected;
+   // before the second fix of #82323 its order followed the first value read, which differed
+   // with and without MV. No golden files: the checks are on the MV run.
    @Issue('https://issues.inetsoft.com/issues/82323')
    def '#name: no MV on the rotated table'() {
       given:
@@ -530,15 +531,43 @@ class TopMV_TableStructures_Spec extends Specification {
          table[0] == size
          table.contains(row)
          !table.any { it.contains(' 00:00:00.0]') }
-         mvtest.compareWithoutMV(compared)
+         mvtest.exportedLines('admin_' + list) == values.collect { '[' + it + ']   SelectState:[8]' }
+         mvtest.compareWithoutMV()
       }
 
       // the size and a row of the table as without MV; no date with ".0", which the dates had when
       // the MV of the rotated table held them as text
       where:
-      name      | compared         | size                                       | row
-      'rotate1' | null             | 'The table size(row x col) is: (5 x 5)'    | '[CUSTOMER_ID][607][498][2881][153]'
-      'rotate2' | ['admin_Query1'] | 'The table size(row x col) is: (5 x 36)'   | '[EMPLOYEE_ID][76][1][277][43][4][2][3][8][2][4][5][60][318][35][4][5][4][5][4][397][17][4][2][24][4][3][15][20][263][58][4][11][7][6][4]'
+      name      | list             | values                                        | size                                     | row
+      'rotate1' | 'SelectionList2' | ['76', '607', 'false', '[NULL]']              | 'The table size(row x col) is: (5 x 5)'  | '[CUSTOMER_ID][607][498][2881][153]'
+      'rotate2' | 'SelectionList1' | ['0.15', '6', '2005-01-01 00:00:00', 'false'] | 'The table size(row x col) is: (5 x 36)' | '[EMPLOYEE_ID][76][1][277][43][4][2][3][8][2][4][5][60][318][35][4][5][4][5][4][397][17][4][2][24][4][3][15][20][263][58][4][11][7][6][4]'
+   }
+
+   // topmv/rotate: Query1 is the rotated table of ORDERS1 (DB2), and the viewsheet has three
+   // selection lists on it: SelectionList1 on 0_00, SelectionList2 on Column [234], a rotated
+   // column that the current data no longer produces, and SelectionList3 on DISCOUNT. The list
+   // on the missing column has no data. Without MV the lists of a table share one meta data,
+   // which used to fail on the missing column, so the other two lists were empty too (#82377).
+   // No MV is built on the rotated table (#82323), only the SubMV of ORDERS1. No golden files:
+   // the checks are on the MV run.
+   @Issue(['https://issues.inetsoft.com/issues/82377', 'https://issues.inetsoft.com/issues/82321'])
+   def 'rotate: a selection list on a missing column is empty, the others are not'() {
+      given:
+      mvtest = new MVTest('1^128^__NULL__^topmv/rotate')
+
+      mvtest.executeVSWithoutMV(null, null, false, true)
+      mvtest.createMV(false)
+      mvtest.executeVS(null, null, false, true)
+
+      expect:
+      verifyAll {
+         MVTest.getMVDefInfo() == ['ORDERS1|SubMV']
+         mvtest.getMVHitInfo() == ['ORDERS1|SubMV']
+         mvtest.exportedLines('admin_SelectionList1') == ['[23]   SelectState:[8]', '[false]   SelectState:[8]']
+         mvtest.exportedLines('admin_SelectionList2') == ['[[NULL]]']
+         mvtest.exportedLines('admin_SelectionList3') == ['[CUSTOMER_ID]   SelectState:[8]', '[PAID]   SelectState:[8]']
+         mvtest.compareWithoutMV()
+      }
    }
 
    MVTest mvtest

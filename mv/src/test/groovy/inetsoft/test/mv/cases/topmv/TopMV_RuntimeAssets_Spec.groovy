@@ -14,6 +14,7 @@ import inetsoft.uql.ConditionList
 import inetsoft.uql.XCondition
 import inetsoft.uql.asset.AggregateFormula
 import inetsoft.uql.asset.AggregateInfo
+import inetsoft.uql.asset.AggregateRef
 import inetsoft.uql.asset.AssetCondition
 import inetsoft.uql.asset.AssetContent
 import inetsoft.uql.asset.AssetEntry
@@ -21,6 +22,7 @@ import inetsoft.uql.asset.AssetVariable
 import inetsoft.uql.asset.BoundTableAssembly
 import inetsoft.uql.asset.ColumnRef
 import inetsoft.uql.asset.DefaultVariableAssembly
+import inetsoft.uql.asset.GroupRef
 import inetsoft.uql.asset.MirrorTableAssembly
 import inetsoft.uql.asset.SQLBoundTableAssembly
 import inetsoft.uql.asset.SortInfo
@@ -35,6 +37,9 @@ import inetsoft.uql.schema.XSchema
 import inetsoft.uql.schema.XValueNode
 import inetsoft.uql.viewsheet.CalculateRef
 import inetsoft.uql.viewsheet.ChartVSAssembly
+import inetsoft.uql.viewsheet.SelectionList
+import inetsoft.uql.viewsheet.SelectionListVSAssembly
+import inetsoft.uql.viewsheet.SelectionValue
 import inetsoft.uql.viewsheet.TableVSAssembly
 import inetsoft.uql.viewsheet.VSAggregateRef
 import inetsoft.uql.viewsheet.Viewsheet
@@ -427,6 +432,114 @@ class TopMV_RuntimeAssets_Spec extends Specification {
       }
 
       return [hits: mvtest.getMVHitInfo(), values: values, sameAsWithoutMV: same]
+   }
+
+   // A LIKE condition on a numeric column of the viewsheet table, with a value without a
+   // wildcard: it matches the whole value, as without MV (the SQL of H2, or the condition
+   // evaluated in memory for the embedded table). The MV columns of numbers used to handle LIKE as
+   // CONTAINS (MVIntColumn, AbstractMeasureColumn.getLikeOpRows), so "LIKE 2" also matched 12,
+   // 20-29, 32, ... (#82376). NOT LIKE never returns a NULL row. vs query and condition/C_V_29
+   // (Query2, a mirror of an embedded table with a column of each type) has the condition
+   // "Integer = 2", changed here; MV_Creator/Append/mvLastUpdatetime is on the H2 table MVorders
+   // (120 rows, customer_id 1 to 20 and one empty). A wildcard value on a numeric column is not
+   // supported and is not checked here (#82491).
+   @Issue(['https://issues.inetsoft.com/issues/82376', 'https://issues.inetsoft.com/issues/81114'])
+   def '#column #name #value on #source: #rows rows with and without MV'() {
+      given:
+      copyAssets(source, wsTable, { Worksheet ws, TableAssembly t -> }, { Viewsheet vs ->
+         TableVSAssembly view = (TableVSAssembly) vs.getAssembly('Query1')
+         AssetCondition cond = new AssetCondition(XSchema.INTEGER)
+         cond.setOperation(XCondition.LIKE)
+         cond.setNegated(negated)
+         cond.addValue(value)
+         view.setPreConditionList(single(new ColumnRef(new AttributeRef(null, column)), cond))
+      })
+      mvtest = new MVTest(VS_ID)
+
+      when:
+      mvtest.executeVSWithoutMV(null, null, false, false)
+      mvtest.createMV(false)
+      mvtest.executeVS(null, null, false, false)
+
+      then:
+      verifyAll {
+         mvtest.getMVHitInfo().containsAll([wsTable + '|TopMV'])
+         rowCount('Query1') == rows
+         negated ? !columnValues('Query1', column).any { it in [value as String, '[NULL]', ''] }
+                 : columnValues('Query1', column).unique() == [value as String]
+         mvtest.compareWithoutMV()
+      }
+
+      where:
+      // C_V_29: Integer 1 to 60, one row each; MVorders: 6 rows of customer_id 1, one NULL
+      source                               | wsTable     | column        | name       | negated | value | rows
+      'vs query and condition/C_V_29'      | 'Query2'    | 'Integer'     | 'like'     | false   | 2     | 1
+      'vs query and condition/C_V_29'      | 'Query2'    | 'Integer'     | 'not like' | true    | 2     | 59
+      'MV_Creator/Append/mvLastUpdatetime' | 'MVorders1' | 'customer_id' | 'like'     | false   | 1     | 6
+      'MV_Creator/Append/mvLastUpdatetime' | 'MVorders1' | 'customer_id' | 'not like' | true    | 1     | 113
+   }
+
+   // topmv/merge-average with its worksheet mirror Query1 grouped by PAID and aggregated with
+   // Covariance or Correlation(CUSTOMER_ID, DISCOUNT) of DB2 ORDERS.ORDERS, and the selection
+   // list on ORDERS1.EMPLOYEE_ID with 2 selected. With the selection the pre-aggregated MV of
+   // Query1 cannot be used, so the MV merges the sub-aggregates of the detail rows. DISCOUNT has
+   // NULLs (EMPLOYEE_ID 2: 27 of 180 rows with PAID false, 1 of 21 with true), CUSTOMER_ID none;
+   // a pair with a missing value is left out, as by the DB2 functions COVARIANCE and CORRELATION
+   // (the result without MV). The sub-aggregates used to range over the rows where their own
+   // column is not NULL, which gave -0.0843 / 0.0686 for Covariance and -0.1293 / 0.1932 for
+   // Correlation (#82375, the MV path of #81095). Expected: the DB2 values, to 4 decimals.
+   @Issue(['https://issues.inetsoft.com/issues/82375', 'https://issues.inetsoft.com/issues/81095'])
+   def '#formula with NULLs in one of the two columns, MV from the sub-aggregates: the values of DB2'() {
+      given:
+      copyAssets('topmv/merge-average', 'Query1', { Worksheet ws, TableAssembly mirror ->
+         AggregateInfo info = mirror.getAggregateInfo()
+         GroupRef group = info.getGroup(0)
+         AggregateRef agg = info.getAggregate(0)
+         assert group.getDataRef().getAttribute() == 'DISCOUNT': 'grouped by ' + group
+         // the formula first: a one-column formula drops the secondary column
+         agg.setFormula(AggregateFormula.getFormula(formula))
+         agg.setSecondaryColumn(group.getDataRef())
+         ColumnRef paid = (ColumnRef) mirror.getColumnSelection(false).getAttributes()
+            .find { it.getAttribute() == 'PAID' }
+         info.setGroups([new GroupRef(paid)] as GroupRef[])
+      }, { Viewsheet vs ->
+         TableVSAssembly view = (TableVSAssembly) vs.getAssembly('Query1')
+         ColumnSelection cols = new ColumnSelection()
+         ['PAID', 'CUSTOMER_ID'].each { cols.addAttribute(new ColumnRef(new AttributeRef(null, it))) }
+         view.setColumnSelection(cols)
+
+         SelectionListVSAssembly list = (SelectionListVSAssembly) vs.getAssembly('SelectionList1')
+         list.setTableName('ORDERS1')
+         list.setDataRef(typed('EMPLOYEE_ID', XSchema.INTEGER))
+         SelectionValue selected = new SelectionValue('2', '2')
+         selected.setState(SelectionValue.STATE_SELECTED)
+         SelectionList state = new SelectionList()
+         state.setSelectionValues([selected] as SelectionValue[])
+         list.setStateSelectionList(state)
+      })
+      mvtest = new MVTest(VS_ID)
+
+      when:
+      mvtest.executeVSWithoutMV(null, null, false, false)
+      mvtest.createMV(false)
+      mvtest.executeVS(null, null, false, false)
+      Map<String, String> values = exported('Query1').drop(2).findAll { it }.collectEntries {
+         List<String> cells = it.substring(1, it.length() - 1).split(/\]\[/, -1) as List<String>
+         [cells[0], cells[1]]
+      }
+
+      then:
+      verifyAll {
+         mvtest.getMVHitInfo().containsAll(['ORDERS1|TopMV', 'Query1_O|TopMV'])
+         values.keySet() == expected.keySet()
+         expected.findAll { paid, v -> Math.abs((values[paid] as double) - v) > 5e-5 } == [:]
+         mvtest.compareWithoutMV()
+      }
+
+      where:
+      formula       | expected
+      'Covariance'  | ['false': -0.0853d, 'true': 0.0644d]
+      'Correlation' | ['false': -0.1353d, 'true': 0.1823d]
    }
 
    private static Map<String, String[]> parameter(int k) {
