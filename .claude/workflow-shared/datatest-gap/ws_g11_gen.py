@@ -1,10 +1,10 @@
 """Add the G11 cross-database sample worksheets to the ws storage zip: DB/setOperation, DB/fullOuterJoin,
-DB/statAggregate, DB/dateGroup and DB/maxRows (used by WSData_Spec setOperation, fullOuterJoin, statAggregate,
+DB/statAggregate, DB/dateGroup and DB/maxRows (used by dbmatrix WSMultiDB_Spec setOperation, fullOuterJoin, statAggregate,
 dateGroup, maxRows; see docs/test-gap-assessment/ws.md, G11).
 
 usage: python ws_g11_gen.py <src.zip> <dst.zip>
        src = wsStorage.zip without these worksheets (git show 0a2ddb4d:ws/src/test/resources/config/wsStorage.zip),
-       dst = the zip to write. After replacing ws/src/test/resources/config/wsStorage.zip run ./mvnw clean -pl ws.
+       dst = the zip to write. The end of the zip chain (README) gives the dbmatrix and ws storage zips.
 
 The worksheet XML is written the way the composer stores it (checked against existing assets; a second aggregate
 of one column uses an expression column <col>_<n> = field['<col>'] like AggregateDialogService). Only the new

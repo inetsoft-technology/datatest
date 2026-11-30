@@ -1,10 +1,10 @@
 """Add the G12 sample worksheets to the ws storage zip: DB/variableTypes, DB/variableTypes2, DB/subqueryConditions, DB/avgInteger,
-DB/avgKeepType, DB/relativeDates (used by WSData_Spec.variableTypes, subqueryConditions, avgInteger, relativeDates and
-WSProperty_Spec 'property_formula.avg.keep.type'; see docs/test-gap-assessment/ws.md, G12).
+DB/avgKeepType, DB/relativeDates (used by dbmatrix WSMultiDB_Spec variableTypes, subqueryConditions, avgInteger; ws WSData_Spec.relativeDates
+and WSProperty_Spec 'property_formula.avg.keep.type'; see docs/test-gap-assessment/ws.md, G12).
 
 usage: python ws_g12_gen.py <src.zip> <dst.zip>
        src = the output of ws_8b_gen.py (the last step before this one in the zip chain, see the README),
-       dst = the zip to write. After replacing ws/src/test/resources/config/wsStorage.zip run ./mvnw clean -pl ws.
+       dst = the zip to write. The end of the zip chain (README) gives the dbmatrix and ws storage zips.
 
 As in G8 and 8b, a case is built pushed down and in memory (a script copy of the column) on the same data. Tables whose
 query fails are left out (LEFT_OUT at the end, with the bug numbers).

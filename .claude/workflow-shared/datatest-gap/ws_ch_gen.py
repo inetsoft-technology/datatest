@@ -1,4 +1,4 @@
-"""Add the ClickHouse sample worksheet DB/clickhouseSamples to the ws storage zip (used by WSData_Spec.clickhouseSamples;
+"""Add the ClickHouse sample worksheet DB/clickhouseSamples to the ws storage zip (used by dbmatrix WSMultiDB_Spec.clickhouseSamples;
 see docs/test-gap-assessment/ws.md, G8 / G11). The ClickHouse test server has no ORDERS / PRODUCTS, so the cases of
 G8 and G11 that differ on ClickHouse are built on default.base_type (20 rows, fixed data).
 

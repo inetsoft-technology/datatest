@@ -1,12 +1,12 @@
 """Add the pushed / in-memory pair worksheets of ws.md 8c step 5 to the ws storage zip, for Oracle, MySQL, Derby,
-PostgreSQL, SQL Server, DB2 and Informix (used by WSPair_Spec; see docs/test-gap-assessment/ws.md, section 8):
+PostgreSQL, SQL Server, DB2 and Informix (used by WSPair_Spec and WSPairDst_Spec; see docs/test-gap-assessment/ws.md, section 8):
 DB/pairDates1_<db> (TS, DT), DB/pairDates2_<db> (TM, PDT, PD), DB/pairNumbers1_<db> (INT, DEC, CAT),
 DB/pairNumbers2_<db> (BIG, RL), DB/pairStrings1_<db> (VS), DB/pairStrings2_<db> (CH, DESC, BL) and
 DB/pairDst1_<db> (DS).
 
 usage: python ws_pair_gen.py <src.zip> <dst.zip>
        src = the output of ws_dialect_gen.py (the step before this one in the zip chain, see the README),
-       dst = the zip to write. After replacing ws/src/test/resources/config/wsStorage.zip run ./mvnw clean -pl ws.
+       dst = the zip to write. The end of the zip chain (README) gives the dbmatrix and ws storage zips.
 
 Every condition gets two tables on the same rows: <case>_<db>, where the condition is pushed to the database, and
 <case>Mem_<db>, where it is ORed with a condition on a hidden script column that is never true, so the whole condition
@@ -356,7 +356,7 @@ for n in NAMES:
     add_sheets('pairStrings', n, db, pid, cols, [('vs',), ('ch', 'desc', 'bl')])
 
 # ---------------------------------------------------------------- daylight saving time (batch 4)
-# The case runs with the JVM time zone America/New_York (WSPair_Spec.pairDst): on 2021-03-14 the clock jumps from
+# The case runs with the JVM time zone America/New_York (WSPairDst_Spec, in a JVM of its own): on 2021-03-14 the clock jumps from
 # 02:00 to 03:00 (02:00-02:59 do not exist), on 2021-11-07 it goes back from 02:00 to 01:00 (01:00-01:59 twice).
 DS = {1: '2021-03-14 01:59:59', 2: '2021-03-14 02:00:00', 3: '2021-03-14 02:30:00', 4: '2021-03-14 03:00:00',
       5: '2021-11-07 00:59:59', 6: '2021-11-07 01:00:00', 7: '2021-11-07 01:30:00', 8: '2021-11-07 02:00:00',

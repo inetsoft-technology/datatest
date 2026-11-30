@@ -1,12 +1,12 @@
 """Add the G8 sample worksheets to the ws storage zip: DB/nonEquiJoin, DB/stringCompare, DB/stringOps,
-DB/postCondition and DB/dateInRolling (used by the WSData_Spec cases of the same names; see
+DB/postCondition and DB/dateInRolling (used by the dbmatrix WSMultiDB_Spec cases of the same names,
+dateInRolling by ws WSData_Spec; see
 docs/test-gap-assessment/ws.md, G8).
 
 usage: python ws_g8_gen.py <src.zip> <dst.zip>
        src = wsStorage.zip without these worksheets: the output of ws_g11_gen.py (run on
              git show 0a2ddb4d:ws/src/test/resources/config/wsStorage.zip),
-       dst = the zip to write. After replacing
-       ws/src/test/resources/config/wsStorage.zip run ./mvnw clean -pl ws.
+       dst = the zip to write. The end of the zip chain (README) gives the dbmatrix and ws storage zips.
 
 Every case is built twice on the same data: once so that it is pushed down to the database, once so that it runs in
 memory. A join runs in memory when one side has a script expression column (<t>m tables, PID_JS = field['PRODUCT_ID']);
