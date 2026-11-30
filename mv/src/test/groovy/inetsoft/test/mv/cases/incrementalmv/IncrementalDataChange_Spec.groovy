@@ -313,6 +313,89 @@ class IncrementalDataChange_Spec extends Specification {
       '5'  | 1       | 2
    }
 
+   // customer_id holds integers but is declared a string in the worksheet, so it is an MV
+   // dimension whose block dictionaries are integer ranges; a block with a NULL keeps a slot for
+   // it. With mv.preferred.block 4 the 6 rows are in the blocks [1-4] [5-6], and the last block
+   // has room for 3 rows (4 * 1.25 - 2). An update that appends into it merged the old
+   // dictionary into a new one and changed the old one, so the stored values of that block read
+   // back one off (12 as 13), and again after each update (#82473). Rows beyond the room of the
+   // last block went to that block too, with the dictionary of another part (#82485). Expected:
+   // after each update every row of the MV has its customer_id of the source; at the end the MV
+   // equals a rebuilt one.
+   @Issue(['https://issues.inetsoft.com/issues/82473', 'https://issues.inetsoft.com/issues/82485'])
+   def 'integer dimension with NULLs, #name: the stored and the appended values stay those of the source'() {
+      given:
+      previous = MVTest.setProperties(['mv.preferred.block': '4'])
+      source.createLike('MVorders')
+      Map<Integer, Object> rows = [:]
+      initial.eachWithIndex { Integer customer, int i -> rows[i + 1] = customer }
+      insertCustomers(rows)
+      copyAssets('MV_Creator/Append/mvLastUpdatetime', 'MVorders1') { BoundTableAssembly table ->
+         table.setMVUpdatePreConditionList(afterMaxValue(column(table, 'orderno')))
+         table.setMVDeletePreConditionList(new ConditionList())
+         column(table, 'customer_id').setDataType(XSchema.STRING)
+      }
+      mvtest = new MVTest(VS_ID)
+      List<Set<String>> read = []
+      List<Set<String>> expected = []
+
+      when:
+      mvtest.createMV(false)
+      mvtest.executeVS(null, null, false, false)
+      read << customers(false)
+      expected << pairs(rows)
+      List<Integer> blocks = [blockCount('MVorders1')]
+
+      updates.each { List<Integer> added ->
+         Map<Integer, Object> next = [:]
+         added.each { next[rows.size() + next.size() + 1] = it }
+         insertCustomers(next)
+         rows.putAll(next)
+         update()
+         read << customers(true)
+         expected << pairs(rows)
+         blocks << blockCount('MVorders1')
+      }
+
+      mvtest.rebuildMV(null, null, false)
+
+      then:
+      verifyAll {
+         read == expected
+         blocks == blockCounts
+         mvtest.takeMVHits().toSet() == ['MVorders1|TopMV'] as Set
+         mvtest.compareWithRebuild()
+      }
+
+      where:
+      // blockCounts: after the creation and after each update; the first update of 2 rows goes
+      // into the last block, which is the case of #82473
+      name                                          | initial                    | updates                         | blockCounts
+      // the NULL is in the last block; 9 is below the min
+      'NULL in the last block, two updates'        | [10, 11, 12, 13, null, 12] | [[9, 14], [12]]                 | [2, 2, 3]
+      // the last block has no NULL; the new rows bring one
+      'NULL in the new rows'                       | [10, 11, 12, 13, 12, 13]   | [[null, 11], [null]]            | [2, 2, 3]
+      // 7 new rows, more than the room of 3 in the last block: the others go to new blocks
+      'more new rows than the last block has room' | [10, 11, 12, 13, null, 12] | [[9, 14, null, 15, 8, 16, 11]]  | [2, 4]
+   }
+
+   /** orderno -> customer_id (null for NULL), with orderdate 2020-01-01 and discount 0. */
+   private void insertCustomers(Map<Integer, Object> rows) {
+      rows.each { no, customer ->
+         source.execute("INSERT INTO ${TABLE} (orderno, customer_id, discount, orderdate) " +
+                        "VALUES (${no}, ${customer}, 0, TIMESTAMP '2020-01-01 00:00:00')")
+      }
+   }
+
+   private static Set<String> pairs(Map<Integer, Object> rows) {
+      return rows.collect { no, customer -> no + '|' + (customer == null ? '' : customer) } as Set
+   }
+
+   /** "orderno|customer_id" of the exported table (customer_id, discount, orderdate, orderno). */
+   private Set<String> customers(boolean incremental) {
+      return rows(incremental).collect { it[3] + '|' + (it[0] == '[NULL]' ? '' : it[0]) } as Set
+   }
+
    def 'append condition > MV.LastUpdateTime: only the rows after the last update time are appended'() {
       given:
       source.createLike('MVorders')

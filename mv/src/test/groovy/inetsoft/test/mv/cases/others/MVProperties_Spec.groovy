@@ -59,6 +59,10 @@ class MVProperties_Spec extends Specification {
    static final List<String> IDS = ['CATEGORY_ID', 'REGION_ID']
    static final List<String> TOP = ['Query1|TopMV']
    static final List<String> SUB = ['CATEGORIES1|SubMV', 'REGIONS1|SubMV']
+   // the TopMVs of the children that the selection lists hit, when the union uses no MV
+   static final List<String> LISTS = ['CATEGORIES1|TopMV', 'REGIONS1|TopMV']
+   static final List<String> ALL_CATEGORIES = ['1|Games', '2|Educational', '3|Business', '4|Personal',
+                                               '5|Graphics', '6|Office Tools', '7|Hardware']
 
    @Shared def admin
    def mvtest
@@ -205,12 +209,14 @@ class MVProperties_Spec extends Specification {
    // column position (SelectionUpTransformer.isMoveableToUnionTable); the union then gets one
    // TopMV and the selections of the children are joined with OR on it. That is right only when
    // the children do not share the selected values (the code says so; the property is off by
-   // default, #6808) and, as found here, every child has a selected value (#82210). In 12.2 the
-   // move up of a union of tables with selections was refused whatever the property, and that
-   // change was reverted (#4906, #6585), so the wrong result on the ids is the documented
-   // behavior. The asset itself has its selections on different positions (CATEGORY_NAME,
-   // REGION_ID) and never moves up. The selection lists also hit TopMVs of CATEGORIES1 and
-   // REGIONS1, so the check is on the MV of the union or the SubMVs.
+   // default, #6808). In 12.2 the move up of a union of tables with selections was refused
+   // whatever the property, and that change was reverted (#4906, #6585), so the wrong result on
+   // the ids is the documented behavior. When only one child has a selected value, the selection
+   // is not moved up at run time and the TopMV of the union is not used (#82210); with
+   // mv.union.moveUp=true the analysis builds no SubMV of the children, so the union runs without
+   // MV. The asset itself has its selections on different positions (CATEGORY_NAME, REGION_ID)
+   // and never moves up. The selection lists also hit TopMVs of CATEGORIES1 and REGIONS1, so the
+   // check is on the MV of the union or the SubMVs.
    @Issue(['https://issues.inetsoft.com/issues/4906', 'https://issues.inetsoft.com/issues/6585',
            'https://issues.inetsoft.com/issues/6808', 'https://issues.inetsoft.com/issues/82210'])
    def 'union, mv.union.moveUp=#moveUp, #name: #hits'() {
@@ -218,8 +224,8 @@ class MVProperties_Spec extends Specification {
       previous = MVTest.setProperties(['mv.union.moveUp': moveUp as String])
       copyUnionAssets(columns, selected, distinct)
       mvtest = new MVTest(VS_ID)
-      // moved up: no SubMV of a child; not moved up: no MV of the union
-      def absent = hits.contains('Query1|TopMV') ? ['CATEGORIES1|SubMV', 'REGIONS1|SubMV'] : ['Query1|TopMV']
+      // moved up: no SubMV of a child; not moved up: no MV of the union; only the lists: neither
+      def absent = hits == TOP ? SUB : hits == SUB ? TOP : TOP + SUB
 
       when:
       if(same) {
@@ -242,22 +248,21 @@ class MVProperties_Spec extends Specification {
       }
 
       where:
-      name                                         | moveUp | distinct | columns | selected                 | same  | hits | rows
+      name                                         | moveUp | distinct | columns | selected                 | same  | hits  | rows
       // the names of the children differ: right
-      'names, both selected'                       | true   | true     | NAMES   | ['Graphics', 'USA West'] | true  | TOP  | ['2|USA West', '5|Graphics']
-      'names, both selected'                       | false  | true     | NAMES   | ['Graphics', 'USA West'] | true  | SUB  | ['2|USA West', '5|Graphics']
+      'names, both selected'                       | true   | true     | NAMES   | ['Graphics', 'USA West'] | true  | TOP   | ['2|USA West', '5|Graphics']
+      'names, both selected'                       | false  | true     | NAMES   | ['Graphics', 'USA West'] | true  | SUB   | ['2|USA West', '5|Graphics']
       // a union all never moves up
-      'union all, names'                           | true   | false    | NAMES   | ['Graphics', 'USA West'] | true  | SUB  | ['2|USA West', '5|Graphics']
+      'union all, names'                           | true   | false    | NAMES   | ['Graphics', 'USA West'] | true  | SUB   | ['2|USA West', '5|Graphics']
       // ids 1 and 2 are in both children: "id in (1) or id in (2)" on the whole union also keeps
       // (1, USA East) and (2, Educational); without MV (and with false) 2 rows
-      'ids, both selected'                         | true   | true     | IDS     | ['1', '2']               | false | TOP  | ['1|Games', '1|USA East', '2|Educational', '2|USA West']
-      'ids, both selected'                         | false  | true     | IDS     | ['1', '2']               | true  | SUB  | ['1|Games', '2|USA West']
-      // only CATEGORIES1 has a selected value: the merged condition leaves out a child without a
-      // condition (getRuntimeConditions skips an empty filter), so "name in (Graphics)" on the
-      // whole union also drops the rows of REGIONS1, although the names do not overlap; without
-      // MV 3 rows: 1|USA East, 2|USA West, 5|Graphics. Pinned: change the expected rows when
-      // #82210 is answered or fixed
-      'a value selected on the names of one child' | true   | true     | NAMES   | ['Graphics', null]       | false | TOP  | ['5|Graphics']
+      'ids, both selected'                         | true   | true     | IDS     | ['1', '2']               | false | TOP   | ['1|Games', '1|USA East', '2|Educational', '2|USA West']
+      'ids, both selected'                         | false  | true     | IDS     | ['1', '2']               | true  | SUB   | ['1|Games', '2|USA West']
+      // only one child has a selected value: the other child keeps all its rows (#82210)
+      'names, only CATEGORIES1 selected'           | true   | true     | NAMES   | ['Graphics', null]       | true  | LISTS | ['1|USA East', '2|USA West', '5|Graphics']
+      'names, only REGIONS1 selected'              | true   | true     | NAMES   | [null, 'USA West']       | true  | LISTS | (ALL_CATEGORIES + ['2|USA West']).sort()
+      'ids, only CATEGORIES1 selected'             | true   | true     | IDS     | ['5', null]              | true  | LISTS | ['1|USA East', '2|USA West', '5|Graphics']
+      'ids, only REGIONS1 selected'                | true   | true     | IDS     | [null, '2']              | true  | LISTS | (ALL_CATEGORIES + ['2|USA West']).sort()
    }
 
    /** The names of the real date columns of the MVs of this case on the table, sorted. */
