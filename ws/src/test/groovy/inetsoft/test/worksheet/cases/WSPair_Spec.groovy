@@ -8,6 +8,9 @@ import inetsoft.test.ConfigurationContextInitializer
 import inetsoft.test.SreeHome
 import inetsoft.test.SreeProperty
 import org.springframework.test.context.ContextConfiguration
+
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import spock.lang.Specification
 
 /**
@@ -196,6 +199,7 @@ class WSPair_Spec extends Specification {
     * was not computed in memory
     */
    private static List<String> summarize(String db, String firstSheet) {
+      // the export folder is per case (caseName), not per worksheet: both worksheets of a case export into it
       File summary = wstest.createExportFileByCase('1^2^__NULL__^DB/' + firstSheet, 'summary', null)
       File dir = summary.parentFile
       File tables = new File(dir, 'tables')
@@ -266,7 +270,8 @@ class WSPair_Spec extends Specification {
       }
 
       dir.listFiles().findAll { it.isFile() && it.name != 'summary.txt' }.each {
-         it.renameTo(new File(tables, it.name))
+         // replaces the file of an earlier run when the case is rerun without clean
+         Files.move(it.toPath(), new File(tables, it.name).toPath(), StandardCopyOption.REPLACE_EXISTING)
       }
 
       summary.text = lines.join('\n') + '\n'

@@ -197,8 +197,8 @@ for j, n in enumerate(NAMES):
 
 # ---- DB/caseGrouping (8b item 5): MIX = STATE upper-case for odd ids, lower-case for even; PAD = STATE plus a
 # trailing space for even ids. Pushed: grouped by the database rule; in memory (script copy): case-insensitive,
-# trailing space kept (documented in #82382). Distinct on a table with a script column is pushed over the hidden
-# columns the script reads (#82380): the visible rows are not de-duplicated.
+# trailing space kept (documented in #82382). Distinct on a script column: de-duplicated in memory since #82380 was
+# fixed, case-sensitively (20 rows for MIX), unlike the in-memory grouping (14); the rule is open on #82382.
 cg = []
 for j, n in enumerate(NAMES):
     db, cm = tdb(n, 'CUSTOMERS')
