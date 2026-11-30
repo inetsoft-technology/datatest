@@ -201,7 +201,8 @@
 - 抽查（独立重算，数据内嵌在资产里的用例）：`Freehand_manual`、`Rank4`、`FScript3` 共 5 个文件数值全部一致；其余基线只验证了稳定性，数值未独立核对。`Rank4/Crosstab1` 中 NJ、PA、FL 的 Sum(customer_id) 并列为 16，基线取 FL、NJ，并列时选谁没有规则，换版本可能变。
 - 生成基线：`update.baseline` 只在 `DcViewsheetTest` 实现，这两个 spec 不识别。先跑一遍两个 spec（数据库可达时约 5 分钟，会因缺基线和 PNG 像素差异失败），再把 `vsothers/target/test-classes/exportData/vsfreehand/<Spec>/<用例>/*.txt` 拷到 `src/test/resources/expectData/vsfreehand/` 对应位置（只拷缺的），审阅后提交。数据库必须可达：hosts 里 `mysql_server`、`db2_server` 等要指向能连的机器，否则每个用例卡十几分钟。PNG 本机有像素差异，CI 失败后再替换。
 - 有图表的 vs，`executeVS` 还会导出 `ChartN.png/txt`，`compareImage(null)` 会把图表 PNG 纳入而失败，应写 `compareImage([vs 名] as String[])`；不要在本机用 `-Dupdate.baseline.png=true` 生成图表 PNG 基线。
-- 待作者确认：`FSTopNTotal/Crosstab1` 的 `Total` 行是 2651，显示的三个州合计 2043，因为单元格公式 `sum(data['customer_id@reseller:$reseller'])` 不受州 TopN 限定。若意图是只汇总显示的州，改公式，基线随之更新。
+- `FSTopNTotal`：#82408 已定总计只算显示的组，修复只作用于最外层 Top N。本 vs 的 `FreehandTable1`（脚本路径）因此变为只算显示的年份（Total 行 1343，Grand Total 6923），而 `Crosstab1`、`FreehandTable2` 仍是全部数据（2651、12762），`Crosstab2` 是另一种口径；修复前三者一致。已提 #82564 问开发，`FSTopNTotal/FreehandTable1.txt` 基线等回复后再更新，本机跑该用例会因此失败。
+- 2026-11-30 在 main 85571acb0b 上重跑 vsfreehand 四个 spec（`Interaction_Spec` 全过）：TXT 基线 230 个中 219 个不变；10 个按开发决定更新，其余 1 个即上面的 `FSTopNTotal/FreehandTable1`。8 个文件是空交叉格的百分比由 `0%` 变为空白（#82479，共 99 格，逐格核对只有这一种变化）；`Freehand_Spec/Rank2/FreehandTable1`（534→205、504→186）和 `FreeLayout2/FreehandTable1`（630→528）的总计只算显示的组（#82408，528 恰为 180+105+97+90+56）。PNG 基线本机仍不一致，没动。
 
 ### 计算字段（G20）
 

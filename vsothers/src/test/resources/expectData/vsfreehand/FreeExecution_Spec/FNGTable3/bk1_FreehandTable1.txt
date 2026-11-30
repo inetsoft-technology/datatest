@@ -6,9 +6,9 @@ IL, 8%, CO, 2%
 MA, 34%, fromCB, 22%
 startN, 18%, MA, 9%
 WA, 15%, MD, 9%
-NULL, 0%, PA, 5%
-NULL, 0%, startN, 32%
-NULL, 0%, WA, 8%
+NULL, NULL, PA, 5%
+NULL, NULL, startN, 32%
+NULL, NULL, WA, 8%
 RowTotal, 20%, RowTotal, 80%
 2022, NULL, 2022, NULL
 2020, NULL, 2021, NULL
