@@ -1,5 +1,6 @@
 package inetsoft.test.core;
 
+import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.report.composition.RuntimeWorksheet;
 import inetsoft.report.composition.WorksheetService;
 import inetsoft.util.ConfigurationContext;
@@ -75,14 +76,20 @@ public class RuntimeWorksheetResource {
       }
 
       final String id = runtimeId;
-      heartbeat = Executors.newSingleThreadScheduledExecutor(r -> {
+      final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
          Thread thread = new Thread(r, "datatest-ws-heartbeat");
          thread.setDaemon(true);
          return thread;
       });
-      heartbeat.scheduleAtFixedRate(() -> {
+      heartbeat = executor;
+      executor.scheduleAtFixedRate(() -> {
          try {
             worksheetService().getSheet(id, principal).access(false);
+         }
+         catch(ExpiredSheetException e) {
+            // closed or already disposed: nothing left to keep alive
+            System.err.println("Heartbeat of worksheet " + id + " stopped: the worksheet has expired");
+            executor.shutdown();
          }
          catch(Exception e) {
             System.err.println("Heartbeat of worksheet " + id + " failed: " + e);

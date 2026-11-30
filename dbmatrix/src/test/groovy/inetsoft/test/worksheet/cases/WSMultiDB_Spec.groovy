@@ -248,7 +248,7 @@ class WSMultiDB_Spec extends Specification {
       // max 5 -> 16-20) and groupSort (Count by CUSTOMER_ID descending, max 3 -> 18, 19, 20) sort and cut in memory
       // (plan: sort false); groupMem (Mode, never SQL) keeps groups 1, 2, 3. The joins with CUSTOMERS run in memory and
       // keep the same rows from run to run.
-      // Worksheet from ws_h2_gen.py. Reading rewrites the H2 file: git checkout -- docker/src/test/resources/H2Data/
+      // Worksheet from ws_h2_gen.py. It reads a copy of the H2 file in dbmatrix/target/H2Data (see the pom).
       wstest.executeWS('1^2^__NULL__^DB/h2Samples', null, null)
 
       expect:
