@@ -1,6 +1,6 @@
 # dbmatrix 模块：用例与测试点
 
-同一场景在每个测试库上执行，比较**下推到 SQL** 与**内存计算**的结果。何时运行、怎么运行见根目录 `README.md` 的 "dbmatrix Module"。现在只有 worksheet 用例；viewsheet 的下推与内存对照（`docs/test-gap-assessment/vs-pushdown-plan.md`）以后也放在这里，共用 `dbmatrix-storage.zip` 里 `DB/` 下的 worksheet 和数据源。
+同一场景在每个测试库上执行，比较**下推到 SQL** 与**内存计算**的结果。何时运行、怎么运行见根目录 `README.md` 的 "dbmatrix Module"。worksheet 用例之外，viewsheet 的下推与内存对照（`docs/test-gap-assessment/vs-pushdown-plan.md`）也放在这里（第 5 节），共用 `dbmatrix-storage.zip` 里 `DB/` 下的 worksheet 和数据源。
 
 库：Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix（7 个服务器库），ClickHouse 只有 `clickhouseSamples`，H2 只有 `h2Samples`。
 
@@ -9,6 +9,7 @@
 | spec | 怎么建表 | 怎么判定 |
 |---|---|---|
 | `WSMultiDB_Spec`（29 个用例） | 每个库一组表 `<库>_<场景>`；多数场景配一张内存版 `<场景>Mem` / `NoSQL` / `Js`（条件或分组放在脚本表达式副本上，join、集合运算关闭合并） | 每张表一个基线，另有 `.plan.txt` 记录是否下推（`exportMergePlan`）；基线按 SQL 语义独立核对过，已知错误的结果保留现状并在用例注释里写 bug 号 |
+| `VSSelPair_Spec`（1 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；两边各有 selection list、selection tree、表格 | 用例逐项选中列表里的每一项（走 viewer 的选择服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
 | `WSPair_Spec`（3 个用例 × 7 个库）、`WSPairDst_Spec`（1 个用例 × 7 个库，夏令时） | 每个条件两张表，行相同：`<条件>_<库>` 下推；`<条件>Mem_<库>` 把条件与永不为真的隐藏脚本列条件 OR 起来，整组留在内存 | 用例自己逐对比较：结果必须相同，除非在 `ALLOWED` 里写明原因（bug 号或数据库规则）；白名单里的条目不再有差异时也算失败。每个库一个 `summary.txt` 基线（每对保留的行、是否真的走 SQL） |
 
 ## 2. 用例 × 库
@@ -44,6 +45,7 @@
 | dialectTimestamps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | dialectTimes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | WSPair_Spec pairDates / pairNumbers / pairStrings，WSPairDst_Spec pairDst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 成对对照 |
+| VSSelPair_Spec selNull | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓（只有内存） | vs 下推计划 |
 | clickhouseSamples | 只有 ClickHouse（`default.base_type`） |  |  |  |  |  |  | G8、G11 |
 | h2Samples | 只有 H2（数据源 Access，H2 自带的 ORDERS、CUSTOMERS） |  |  |  |  |  |  | G11 |
 
@@ -117,10 +119,31 @@ G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算
 | 数据库规则：尾部空格（Derby、DB2、Informix、SQL Server）、Derby、PostgreSQL、DB2 的 LIKE 不匹配补齐空格的 CHAR（内存读入时已去掉尾部空格，#82548）、PostgreSQL en_US 排序、DB2 REAL 按 DOUBLE 比较、MySQL TIME(3) 按文本比较 | 见 `allowed()` |
 | 驱动规则：测试用的 MySQL Connector/J 5.1 读 TIME(3) 丢毫秒 | tmEq、tmOneOf |
 
-## 5. 维护
+## 5. VSSelPair_Spec 组件 × 取值
+
+数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行、ABC、'abc '、' abc'、`''`（Oracle 为 NULL）、a%c、a_c、O'Brien、文本 'null'、abd，产品 12-25 为 NULL。
+
+| 组件 | 操作 | 检查点 |
+|---|---|---|
+| selection list（单列） | 逐项选中，两边列表的并集 | 两边列表的项（下推列表是 SELECT DISTINCT）；每项两边的行；空项、文本 'null' 项与期望值 |
+| selection tree（一层） | 同上 | 同上 |
+
+`ALLOWED` 中的差异（原因写在 `VSSelPair_Spec.allowed()`）：
+
+| 原因 | 涉及 |
+|---|---|
+| 待提交的 bug：文本 'null' 那一项按 is null 选中，得到 NULL 行（内存还有 `''` 行），选不到产品 10 | 'null'（7 个库，list 和 tree） |
+| 待提交的 bug：列表把 `''` 和 NULL 合成一项，下推的 is null 不含 `''` 行，`''` 行在下推时无法选中；内存包含 | null 项（Oracle、Informix 以外） |
+| #78887 / #79386 内存不区分大小写，下推按库排序规则；尾部空格、SQL Server 不区分大小写（数据库规则） | 'abc'、'ABC' |
+| 数据库规则：下推的列表是 SELECT DISTINCT，按库的排序规则把项合并，内存列表里有、下推列表里没有 | MySQL、SQL Server 的 'ABC'；Derby、DB2、SQL Server 的 'abc ' |
+
+Informix 不支持 max rows，viewsheet 运行时在绑定表上加的镜像表不合并（`MirrorQuery.isSourceMergeable`），P 也在内存计算，summary 里 P 显示 memory。
+
+## 6. 维护
 
 - worksheet 由 `.claude/workflow-shared/datatest-gap/` 的生成脚本写进 zip（生成链见该目录 README）：链的输出就是 `src/test/resources/config/dbmatrix-storage.zip`，再用 `ws_dbmatrix_split.py` 得到 ws 模块的 `wsStorage.zip`。改过 zip 要先 `./mvnw clean -Pdbmatrix -pl dbmatrix`。
 - 每个 spec 在新的 JVM 里运行（pom 里 `reuseForks=false`）：`WSPairDst_Spec` 把 JVM 时区设成 America/New_York，必须在该 JVM 读任何数据库日期之前设置；中途切换时，之前创建的对象保留旧时区，下推条件会整体偏移，所以不能和其他用例共用 JVM。
-- `WorksheetTest` 每分钟刷新打开的 worksheet 的心跳，单个 worksheet 不受 3 分钟限制。有的场景拆成两个 worksheet（`variableTypes2`、`dialectJoins2`，成对对照每类两个）是在此之前做的，保留。
-- bug 修复后：`WSMultiDB_Spec` 更新对应基线和用例注释；`WSPair_Spec` 删掉 `ALLOWED` 的条目并更新 `summary.txt`。同时更新本文件第 3、4 节。
-- 新增用例或测试点时，在本文件第 2-4 节补上对应的行。
+- `WorksheetTest`、`ViewsheetTest` 每分钟刷新打开的 worksheet、viewsheet 的心跳，单个 worksheet 不受 3 分钟限制。有的场景拆成两个 worksheet（`variableTypes2`、`dialectJoins2`，成对对照每类两个）是在此之前做的，保留。
+- bug 修复后：`WSMultiDB_Spec` 更新对应基线和用例注释；`WSPair_Spec`、`VSSelPair_Spec` 删掉 `ALLOWED` 的条目并更新 `summary.txt`。同时更新本文件第 3-5 节。
+- 新增用例或测试点时，在本文件第 2-5 节补上对应的行。
+- `VSSelPair_Spec` 的 worksheet、viewsheet 在运行时建好存进 storage（worksheet `DB/vsSelNull_<库>`，viewsheet 在根目录：viewsheet 不能存进 worksheet 的 DB 文件夹），不在 zip 里。

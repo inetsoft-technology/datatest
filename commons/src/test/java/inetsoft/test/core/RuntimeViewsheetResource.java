@@ -2,6 +2,7 @@ package inetsoft.test.core;
 
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.ChangedAssemblyList;
+import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.internal.table.FormatTableLens2;
 import inetsoft.report.io.csv.CSVConfig;
@@ -10,6 +11,7 @@ import inetsoft.util.ConfigurationContext;
 import inetsoft.web.composer.vs.objects.controller.ComposerVSTableService;
 import inetsoft.web.composer.vs.objects.event.ConvertToFreehandTableEvent;
 import inetsoft.web.viewsheet.controller.ImportXLSController;
+import inetsoft.web.viewsheet.event.ApplySelectionListEvent;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent;
 import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent;
@@ -21,11 +23,15 @@ import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.ExportResponse;
 import inetsoft.web.viewsheet.service.VSExportService;
+import inetsoft.web.viewsheet.service.VSSelectionService;
 
 import org.springframework.web.multipart.MultipartFile;
 
 import java.lang.reflect.Method;
 import java.security.Principal;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public class RuntimeViewsheetResource {
    public RuntimeViewsheetResource(OpenViewsheetEvent openViewsheetEvent) {
@@ -175,6 +181,76 @@ public class RuntimeViewsheetResource {
               "http://localhost:8080/sree", principal, commandDispatcher);
    }
 
+   /**
+    * Apply a selection to a selection list or tree, as the viewer does when a user clicks items
+    * (VSSelectionListController -> VSSelectionService.applySelection).
+    */
+   public void applySelection(String assemblyName, ApplySelectionListEvent event,
+                              SRPrincipal principal)
+   {
+      CommandDispatcher commandDispatcher = MessageTestUtils.createNoOpCommandDispatcher(principal);
+
+      try {
+         vsSelectionService().applySelection(runtimeId, assemblyName, event, principal,
+                 commandDispatcher, "http://localhost:8080/sree");
+      }
+      catch(RuntimeException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         throw new RuntimeException("Failed to apply the selection of " + assemblyName, e);
+      }
+   }
+
+   /**
+    * Refresh the heartbeat of the runtime viewsheet every minute, as the viewer does while a
+    * viewsheet is open (TouchAssetService.touchAsset), until stopHeartbeat is called. Without
+    * it the recycle task disposes a runtime sheet whose last heartbeat is older than
+    * RuntimeSheet.getHeartbeatTimeout (3 minutes). See RuntimeWorksheetResource.startHeartbeat.
+    */
+   public synchronized void startHeartbeat(Principal principal) {
+      stopHeartbeat();
+
+      if(runtimeId == null) {
+         return;
+      }
+
+      final String id = runtimeId;
+      final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+         Thread thread = new Thread(r, "datatest-vs-heartbeat");
+         thread.setDaemon(true);
+         return thread;
+      });
+      heartbeat = executor;
+      executor.scheduleAtFixedRate(() -> {
+         try {
+            viewsheetService().getViewsheet(id, principal).access(false);
+         }
+         catch(ExpiredSheetException e) {
+            // closed or already disposed: nothing left to keep alive
+            System.err.println("Heartbeat of viewsheet " + id + " stopped: the viewsheet has expired");
+            executor.shutdown();
+         }
+         catch(Exception e) {
+            System.err.println("Heartbeat of viewsheet " + id + " failed: " + e);
+         }
+      }, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
+   }
+
+   /**
+    * Stop refreshing the heartbeat; the runtime viewsheet is then recycled as usual.
+    */
+   public synchronized void stopHeartbeat() {
+      if(heartbeat != null) {
+         heartbeat.shutdownNow();
+         heartbeat = null;
+      }
+   }
+
+   private VSSelectionService vsSelectionService() {
+      return springBean(VSSelectionService.class);
+   }
+
    private ViewsheetService viewsheetService() {
       return springBean(ViewsheetService.class);
    }
@@ -215,7 +291,9 @@ public class RuntimeViewsheetResource {
       return ConfigurationContext.getContext().getSpringBean(type);
    }
 
+   private static final long HEARTBEAT_SECONDS = 60;
    private final OpenViewsheetEvent openViewsheetEvent;
+   private ScheduledExecutorService heartbeat;
    private RuntimeViewsheet runtimeViewsheet;
    private String runtimeId;
 }

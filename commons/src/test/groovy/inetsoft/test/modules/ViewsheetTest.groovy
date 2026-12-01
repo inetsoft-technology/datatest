@@ -140,8 +140,12 @@ class ViewsheetTest {
       ensurePrincipal()
       ThreadContext.setContextPrincipal(principal)
       ActionEventsUtil actionEventsUtil = new ActionEventsUtil()
+      // the previous viewsheet of this instance gets no more heartbeats and is recycled as usual
+      viewsheetResource?.stopHeartbeat()
       viewsheetResource = new RuntimeViewsheetResource(actionEventsUtil.createOpenViewsheetEvent(params, asset_id, isViewer))
       viewsheetResource.initRuntimeVS(principal)
+      // a runtime viewsheet without a heartbeat for 3 minutes is disposed, even while it is exported
+      viewsheetResource.startHeartbeat(principal)
    }
 
    /**
