@@ -226,15 +226,29 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | vsRangeNum（已完成：`VSSelPair_Spec.rangeNumbers`） | 数值 Range Slider：INT、DECIMAL、REAL、2^53 附近的 BIGINT | 见 2.3 |
 | vsRangeTs（已完成：`VSSelPair_Spec.rangeDates`，含 DATE 列） | 时间戳、日期 Range Slider，日、时、月、年，上界包含和不包含 | 见 2.3 |
 | vsCalendar（已完成：`VSSelPair_Spec.calendar`） | Calendar 选天、周、月、年，双日历范围 | 见 2.4 |
-| vsChartDate | 图表按 Month、WeekOfYear、Hour 分组，Top N 并列，平均 | 分组数和值；brush 一个按月分组的点后其他组件的明细 |
+| vsSelAgg | 选择组件绑定聚合表（条件进 post）；组合 slider（含 NULL、`''`）；两个选择组件中一个不可合并 | 见 1“条件放到哪”、2.3 组合 slider；不可合并时整表是否回到内存 |
+| vsChartDate | 图表按 Month、WeekOfYear、Hour 分组，Top N 并列，平均，INT 求和；NULL 日期；named group（含 null 项）；未展开的 Others | 分组数和值；Derby NULL 小时组；`VSAQuery:902` |
+| vsBrush | brush 按月、周、小时分组的点，DECIMAL、REAL 列上的小数点，Others 点；之后其他组件的明细 | 见 2.6 |
 | vsCrosstabTotal | 交叉表 Top N + Others + 总计，aoa 与非 aoa | 总计、并列 |
-| vsInputVar | Combo、Text Input、Slider 给变量，列为 DECIMAL、BIGINT、DATE | 变量类型转换 |
+| vsInputVar | Combo、Radio、Text Input、Slider、Spinner 给变量，列为 DECIMAL、BIGINT、DATE；多选数组接 `one of` | 变量类型转换 |
+| vsDateCompare | 日期比较，TIMESTAMP 与 DATE 列 | 见 2.8；固定“今天”或只比较两边是否一致 |
+| vsMV | 在 vsSelNull、vsRangeTs 的数据上建 MV 抽查一次 | 用 MV 的结果与内存那一份一致 |
 
-vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum 已完成。接下来做 vsChartDate、vsCrosstabTotal、vsExclude；最后做 vsInputVar 和日期比较。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
+vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum 已完成。接下来做 vsSelAgg 和 vsChartDate（两者都先验证聚合表上的镜像），再做 vsBrush、vsCrosstabTotal、vsExclude，最后做 vsInputVar、vsDateCompare、vsMV。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
+
+**后续项**（风险与上面的样板相同，样板做完后再补）：
+
+- 选择列表中时间戳丢毫秒、TIME 列按秒取区间（2.1）。
+- pre 条件复制到子查询表；表格、图表自身的过滤；zoom。
+- show details、钻取（2.6）。
+- Calc 表公式（2.10）。
+- Selection Container、表格列过滤等其他产生条件的组件；选择组件之间的关联状态（Java `equals` 与数据库 DISTINCT 规则）。
+
+**暂不覆盖**：ClickHouse（等数据扩充）；数据库会话时区与 JVM 时区不同、夏令时（测试环境没有这样的服务器库）。
 
 ## 6. 待确认
 
-- 聚合表（图表、交叉表）上用 Merge SQL = false 的镜像是否同样让聚合在内存执行（vsChartDate 验证）。
+- 聚合表（图表、交叉表、vsSelAgg 的绑定表）上用 Merge SQL = false 的镜像是否同样让聚合在内存执行（vsSelAgg、vsChartDate 验证）。
 - Informix 上 viewsheet 的选择不下推，是否为预期行为（#82642，待开发答复）。
 - 推测的 bug：`VSAQuery:902`（named group 的 null 项），样板复现后再报。
 - 日期比较依赖运行日期，是否需要开发提供注入“今天”的方式（ws.md 第 6 节已问过 `DateCondition` 的 Clock 注入）。
