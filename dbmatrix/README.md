@@ -62,7 +62,7 @@ G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算
 | maxRows | 带排序的 max rows、distinct + max rows、分组排序 + max rows、内存分组；作为子查询被 join 时的行限制 | 不排序的分组 + max rows 不放（保留哪些组由数据库决定，#80446） |
 | nonEquiJoin | `>=` join：并列值；BIGINT 对小数；数字对字符串；大小写 | #82263 Long 对小数按 long 比较；#82264 不同类型时比较器忽略条件；大小写按库排序规则（#78887、#79386 文档） |
 | stringCompare | =、starting with、contains、like 的大小写；尾部空格 | 大小写、尾部空格按库规则，内存不区分大小写、保留尾部空格（文档） |
-| stringOps | like 中的反斜杠、`[...]`；starting with 中的 `_`；数字、日期列上的 starting with / contains；`''` 是否为 NULL | #82270 数字、日期列上的 starting with（已修，待新构建验证）；Oracle 把 `''` 存为 NULL（规则）。#82271（`\`、`[`）和 #82491（数字列上的非数字值）已修，现在两条路径都不返回行 |
+| stringOps | like 中的反斜杠、`[...]`；starting with 中的 `_`；数字、日期列上的 starting with / contains；`''` 是否为 NULL | #82270 数字、日期列上的 starting with（修复只在条件对话框里拒绝这些运算符，已保存的 worksheet 照旧执行，待定）；Oracle 把 `''` 存为 NULL（规则）。#82271（`\`、`[`）和 #82491（数字列上的非数字值）已修，现在两条路径都不返回行 |
 | postCondition | union 后分组，Sum 上的 post condition（HAVING）；union 在一边内部也去重 | — |
 | crossSourceJoin | 跨两个库的等值 join（总在内存），键在两边读成不同 Java 类型（NUMBER/INT/DOUBLE，DATE/TIMESTAMP） | — |
 | bigNumbers | 2^53 以上的值：分组、等值条件、两次相等、join 后分组、Mode | #82378 内存把 BigDecimal 当 double 比较；#82381 SQL 表达式分组加 Mode 把 SQL 当 JavaScript 执行 |
@@ -101,7 +101,7 @@ G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算
 | REAL（rl；MySQL 为 DOUBLE） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | 0.5 精确，0.1（rlEqInexact）、0.15 不精确，1E10 |
 | 真实 CATEGORY_ID（cat） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
 | VARCHAR(20)（vs） | ✓ | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ | 大小写、前后空格、`''`、文本 `'null'`、`%` 与 `_`、O'Brien |
-| CHAR(5)（ch；MySQL 为 VARCHAR） | ✓ | ✓ | ✓ |  | ✓ |  |  | ✓ | ✓ |  | ✓ | 补齐空格、大小写、前导空格 |
+| CHAR(5)（ch；MySQL 为 VARCHAR） | ✓ | ✓ | ✓ |  | ✓ |  |  | ✓ | ✓ |  | ✓ | 补齐空格（#82548 已修：读入时去掉尾部空格，Oracle 除外）、大小写、前导空格 |
 | 真实 DESCRIPTION（desc） |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | ✓ |  |
 | 布尔（bl；Oracle 为 NUMBER(1)，SQL Server 为 BIT；DB2 上 CASE 返回 TRUE/FALSE 会失败，不测） | ✓（true/false） |  |  |  |  |  |  | ✓ |  |  |  |  |
 | 夏令时 TIMESTAMP（ds，JVM 时区 America/New_York） | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ |  |  |  |  | 跳过的一小时（dsEqGap）、重复的一小时（dsEqDup） |
@@ -110,12 +110,11 @@ G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算
 
 | 原因 | 涉及 |
 |---|---|
-| #82270 日期、数字列上的 starting with（已修，待验证） | pdSw、pdtSw、tmSw、tsSw、dtSw、catSw、intSw |
+| #82270 日期、数字列上的 starting with（对话框已拒绝，已保存的 worksheet 照旧，待定） | pdSw、pdtSw、tmSw、tsSw、dtSw、catSw、intSw |
 | #82547 内存 is null 也匹配空串（待开发决定） | vsNull（Oracle 以外） |
-| #82548 内存里 CHAR 带补齐空格比较（已修，待验证） | chEq、chOneOf、chLike、chLt、chGt |
 | #82579 夏令时跳过的一小时被移后一小时（待开发决定） | dsEqGap、dsOneOf、dsLt、dsGt |
-| #78887 / #79386 内存不区分大小写，下推按库排序规则（文档） | vs 的比较和匹配、chSw、descLike 等 |
-| 数据库规则：尾部空格（Derby、DB2、Informix、SQL Server）、PostgreSQL en_US 排序、DB2 REAL 按 DOUBLE 比较、MySQL TIME(3) 按文本比较 | 见 `allowed()` |
+| #78887 / #79386 内存不区分大小写，下推按库排序规则（文档） | vs 的比较和匹配；ch 的 =、one of、<、>、starting with、like；descLike 等 |
+| 数据库规则：尾部空格（Derby、DB2、Informix、SQL Server）、Derby、PostgreSQL、DB2 的 LIKE 不匹配补齐空格的 CHAR（内存读入时已去掉尾部空格，#82548）、PostgreSQL en_US 排序、DB2 REAL 按 DOUBLE 比较、MySQL TIME(3) 按文本比较 | 见 `allowed()` |
 | 驱动规则：测试用的 MySQL Connector/J 5.1 读 TIME(3) 丢毫秒 | tmEq、tmOneOf |
 
 ## 5. 维护

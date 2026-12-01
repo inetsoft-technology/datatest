@@ -183,8 +183,9 @@ class WSMultiDB_Spec extends Specification {
       // (#82491, in stylebi 202611300028; the value used to become 0.0 pushed, and memory kept all 25 rows).
       // swNum (PRODUCT_ID starting with 2), swDate (PRODUCE_DATE starting with 2001): pushed down, the value is
       // converted to the column type first ('2' -> 2.0, '2001' -> today), so Oracle and SQL Server return no row and no
-      // database finds the 2001 dates; memory compares as text: 2, 20-25 / 10 rows (#82270: fixed after 202611300028 by
-      // refusing text operators on number and date columns; recheck these tables then). PostgreSQL, Derby and
+      // database finds the 2001 dates; memory compares as text: 2, 20-25 / 10 rows (#82270: since 202611302341 the
+      // condition dialogs refuse text operators on number and date columns, saved worksheets like this one still run
+      // as before - unchanged in 202611302341, a decision for them is pending). PostgreSQL, Derby and
       // Informix reject LIKE on a number or date, so only their memory tables are in the worksheet.
       // nullEmpty: EMPTY = '' for products 1-3 is null: Oracle (stores '' as NULL) and memory say 1-3, the other
       // databases none.
