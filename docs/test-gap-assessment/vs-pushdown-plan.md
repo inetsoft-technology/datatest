@@ -80,7 +80,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 
 | 风险 | 依据 | 下推与内存 |
 |---|---|---|
-| 数值边界是 Double | `parseNumber` 返回 `Double`（:720） | DECIMAL、BIGINT 超过 2^53 时边界失真；REAL 列的边界比较（ws #82378、DB2 REAL 规则） |
+| 数值刻度和边界是 Double | `parseNumber` 返回 `Double`（:720） | **已确认**（#82645）：BIGINT 在 2^53 以上刻度重复、取不到奇数值，2^53+1、2^53+3 按相邻的 double 比较；内存在 Oracle 以外的库上出错，下推在 MySQL、PostgreSQL、SQL Server 上出错（Oracle、Derby、DB2 精确）。INT、DECIMAL、REAL 整数刻度两边一致 |
 | 时间戳上界为 `下一单位 - 1ms`，类型是 `java.util.Date` | :1227-1254 | **已确认无问题**（7 个库，日、时、月、年）：下一单位 00:00:00 的行不被选入，SQL Server DATETIME 不进位 |
 | DATE 列的上界被转成 `java.sql.Date` | `RangeCondition.getFixedDateValues` | **已确认**：上界包含时下推成 `<= 最后一天零点`，Oracle DATE 当天带时分秒的行被漏掉，内存保留（#82643）；上界不包含时两边一致 |
 | 刻度数有上限 | 约 1500 个 | 数据跨 22 年时一个日刻度是 6 天，选不到单独一天；与下推无关 |
@@ -223,14 +223,14 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 |---|---|---|
 | vsSelNull（已完成：`dbmatrix` 的 `VSSelPair_Spec.selNull`，含大小写、空格各项） | Selection List、Selection Tree 逐项选中 | 见 2.1、2.2 |
 | vsExclude | exclude 空值点 | `''` 行在 SQL 和内存上是否保留 |
-| vsRangeNum | 数值 Range Slider，边界在 2^53 附近、REAL 列 | Double 边界失真 |
+| vsRangeNum（已完成：`VSSelPair_Spec.rangeNumbers`） | 数值 Range Slider：INT、DECIMAL、REAL、2^53 附近的 BIGINT | 见 2.3 |
 | vsRangeTs（已完成：`VSSelPair_Spec.rangeDates`，含 DATE 列） | 时间戳、日期 Range Slider，日、时、月、年，上界包含和不包含 | 见 2.3 |
 | vsCalendar（已完成：`VSSelPair_Spec.calendar`） | Calendar 选天、周、月、年，双日历范围 | 见 2.4 |
 | vsChartDate | 图表按 Month、WeekOfYear、Hour 分组，Top N 并列，平均 | 分组数和值；brush 一个按月分组的点后其他组件的明细 |
 | vsCrosstabTotal | 交叉表 Top N + Others + 总计，aoa 与非 aoa | 总计、并列 |
 | vsInputVar | Combo、Text Input、Slider 给变量，列为 DECIMAL、BIGINT、DATE | 变量类型转换 |
 
-vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar 已完成。接下来做 vsRangeNum；然后做 vsChartDate、vsCrosstabTotal、vsExclude；最后做 vsInputVar 和日期比较。`WSPair_Spec` 的白名单和比较逻辑在第二个 vs 用例时抽到 commons。
+vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum 已完成。接下来做 vsChartDate、vsCrosstabTotal、vsExclude；最后做 vsInputVar 和日期比较。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
 
 ## 6. 待确认
 

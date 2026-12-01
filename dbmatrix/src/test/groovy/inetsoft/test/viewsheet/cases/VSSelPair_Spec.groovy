@@ -62,6 +62,7 @@ import spock.lang.Specification
  * lists, the rows of each selection and whether P really went to SQL. A difference must be in ALLOWED, and an item
  * with an expected result (EXPECTED, from the data) must give it on both sides unless allowed.
  * rangeDates does the same with a range slider on the TIMESTAMP and DATE columns of DB/pairDates1_&lt;db&gt; (RANGES),
+ * rangeNumbers with a number range slider on the number columns of DB/pairNumbers1/2_&lt;db&gt; (NUMBER_RANGES),
  * calendar with a single and a double calendar on the same columns (CALENDARS).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
@@ -114,6 +115,14 @@ class VSSelPair_Spec extends Specification {
       map['dt day 2020-02-28..2020-02-29_Oracle'] = '#82643: the inclusive upper bound of a date column becomes ' +
          'the java.sql.Date of the last day (<= its midnight), pushed it leaves out the Oracle DATE rows of that day ' +
          'with a time; in memory they are kept'
+      // rangeNumbers: the ticks and bounds of a number slider are doubles
+      String big = '#82645: number slider bounds are doubles; 2^53+1 / 2^53+3 compare as the double next to them ' +
+         '(in memory except on Oracle, pushed on MySQL, PostgreSQL, SQL Server)'
+      (all - 'Oracle').each { db ->
+         ['big number 9007199254740990..9007199254740992', 'big number 9007199254740994->9007199254740996'].each {
+            map[it + '_' + db] = big
+         }
+      }
       return map
    }
 
@@ -162,32 +171,9 @@ class VSSelPair_Spec extends Specification {
             }
 
             String id = kind + ':' + key + '_' + db
-            String reason = ALLOWED[id]
             String value = (pItems[key] ?: mItems[key]).getValue() ?: ''
-            String expected = EXPECTED[value]
-            boolean differs = a != b || expected != null && (a != expected || b != expected)
-            String line = String.format('%-6s %-10s %-6s %s', kind, key, path, a)
-
-            if(a != b) {
-               line += ' | memory ' + b
-            }
-
-            if(expected != null && (a != expected || b != expected)) {
-               line += ' | expected ' + expected
-            }
-
-            if(differs) {
-               line += ' | ' + (reason ?: 'NOT ALLOWED')
-
-               if(reason == null) {
-                  problems << id + ': pushed ' + a + ', in memory ' + b + (expected ? ', expected ' + expected : '')
-               }
-            }
-            else if(reason != null) {
-               problems << id + ': allowed to differ (' + reason + '), but gives ' + a + ' on both sides'
-            }
-
-            lines << line
+            lines << judge(String.format('%-6s %-10s %-6s', kind, key, path), id, a, b, EXPECTED[value],
+                           problems)
          }
       }
 
@@ -239,16 +225,74 @@ class VSSelPair_Spec extends Specification {
       ['dt', TimeInfo.MONTH, true, '2020 Feb', '2020 Mar', '(7) 1-4, 8-10', DT_IDS],
    ]
 
+   /**
+    * Number range slider ranges, as RANGES (the ticks are matched by their whole label, the first one that
+    * matches). Ticks of a number slider are doubles: INT (pairNumbers1 intEq) every 2 from -6, DEC (DECIMAL(12,4),
+    * decEq) and RL (REAL, pairNumbers2 rlEq) every 1, BIG (BIGINT, bigEq) 2^53-2, 2^53, 2^53, 2^53+2, 2^53+4,
+    * 2^53+4: doubles cannot hold the odd values. Data: INT 0, 0, -5, 7, 100, _, _, 7, 1, -1, 99; DEC 2.5, 2.5000,
+    * 0.1, -0.0001, _, 0, 1, 2.4999, 2.5001, -2.5; RL 0.1, 0.1, 0.15, 0.5, 1, -0.1, 2.718, _, 0, 0.3333333;
+    * BIG 2^53, 2^53, 2^53+1, 2^53+2, 2^53+3 (products 1-5), 2^53-1 (11). Products left out (_) keep the ticks small.
+    */
+   static final List<Integer> INT_IDS = [1, 2, 3, 4, 5, 8, 9, 10, 11]
+   static final List<Integer> DEC_IDS = [1, 2, 3, 4, 6, 7, 8, 9, 10]
+   static final List<Integer> RL_IDS = [1, 2, 3, 4, 5, 6, 7, 9, 10]
+   static final List<Integer> BIG_IDS = [1, 2, 3, 4, 5, 11]
+   static final String P53 = '9007199254740992'
+
+   static final List<List> NUMBER_RANGES = [
+      ['int', TimeInfo.NUMBER, true, '0', '6', '(3) 1, 2, 9', INT_IDS],
+      ['int', TimeInfo.NUMBER, false, '0', '8', '(5) 1, 2, 4, 8, 9', INT_IDS],
+      ['dec', TimeInfo.NUMBER, true, '-1', '2', '(4) 3, 4, 6, 7', DEC_IDS],
+      ['dec', TimeInfo.NUMBER, true, '2', '3', '(4) 1, 2, 8, 9', DEC_IDS],
+      ['dec', TimeInfo.NUMBER, false, '-3', '0', '(2) 4, 10', DEC_IDS],
+      ['rl', TimeInfo.NUMBER, true, '0', '1', '(7) 1-5, 9, 10', RL_IDS],
+      ['rl', TimeInfo.NUMBER, false, '-1', '0', '(1) 6', RL_IDS],
+      ['big', TimeInfo.NUMBER, true, '9007199254740990', P53, '(3) 1, 2, 11', BIG_IDS],
+      ['big', TimeInfo.NUMBER, false, P53, '9007199254740994', '(3) 1-3', BIG_IDS],
+      ['big', TimeInfo.NUMBER, false, '9007199254740994', '9007199254740996', '(2) 4, 5', BIG_IDS],
+   ]
+
+   static final Map<String, String> RANGE_SHEETS = [ts: 'pairDates1_', dt: 'pairDates1_', int: 'pairNumbers1_',
+                                                    dec: 'pairNumbers1_', big: 'pairNumbers2_', rl: 'pairNumbers2_']
+
    static final Map<Integer, String> UNITS = [(TimeInfo.DAY): 'day', (TimeInfo.HOUR): 'hour',
-                                              (TimeInfo.MONTH): 'month', (TimeInfo.YEAR): 'year']
+                                              (TimeInfo.MONTH): 'month', (TimeInfo.YEAR): 'year',
+                                              (TimeInfo.NUMBER): 'number']
 
    def 'rangeDates_#db' () {
       ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsRangeDates_' + db, 'rangeDates_' + db)
+      List<String> problems = ranges(vt, db, RANGES)
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   def 'rangeNumbers_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsRangeNumbers_' + db, 'rangeNumbers_' + db)
+      List<String> problems = ranges(vt, db, NUMBER_RANGES)
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Run the slider ranges (RANGES rows) on both sides, write summary.txt.
+    * @return the problems
+    */
+   private static List<String> ranges(ViewsheetTest vt, String db, List<List> all) {
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
       // one viewsheet per column, unit and inclusion: a slider always restricts its table, so one slider per sheet
-      Map<String, List<List>> groups = RANGES.groupBy { it[0] + UNITS[it[1]] + (it[2] ? '' : 'Excl') }
+      Map<String, List<List>> groups = all.groupBy { it[0] + UNITS[it[1]] + (it[2] ? '' : 'Excl') }
       groups.each { k, v -> assert v.collect { it[6] }.unique().size() == 1: 'one product list per slider: ' + k }
 
       groups.each { String key, List<List> ranges ->
@@ -257,7 +301,8 @@ class VSSelPair_Spec extends Specification {
          boolean incl = ranges[0][2]
          String name = 'vsRange' + key.capitalize() + '_' + db
          vt.asset_id = '1^128^__NULL__^' + name
-         build(vt, 'pairDates1_' + db, col + 'Eq_' + db, name, ranges[0][6]) { Viewsheet vs, String t, DataRef c ->
+         build(vt, RANGE_SHEETS[col] + db, col + 'Eq_' + db, name, ranges[0][6]) {
+            Viewsheet vs, String t, DataRef c ->
             TimeSliderVSAssembly slider = new TimeSliderVSAssembly(vs, 'RS' + t)
             slider.setTableName(t)
             SingleTimeInfo info = new SingleTimeInfo()
@@ -272,7 +317,9 @@ class VSSelPair_Spec extends Specification {
             String label = col + ' ' + UNITS[unit] + ' ' + r[3] + (incl ? '..' : '->') + r[4]
             vt.initVS(null)
             ViewsheetSandbox box = sandbox(vt)
-            List<String> errs = ['P', 'M'].collect { t -> slide(vt, box, 'RS' + t, r[3], r[4], incl) }
+            List<String> errs = ['P', 'M'].collect { t ->
+               slide(vt, box, 'RS' + t, r[3], r[4], unit == TimeInfo.NUMBER)
+            }
             box = sandbox(vt)
             String a = errs[0] ?: ids(box.getVSTableLens('TP', false))
             String b = errs[1] ?: ids(box.getVSTableLens('TM', false))
@@ -284,31 +331,7 @@ class VSSelPair_Spec extends Specification {
             }
 
             String id = label + '_' + db
-            String reason = ALLOWED[id]
-            String expected = r[5]
-            boolean differs = a != b || a != expected || b != expected
-            String line = String.format('%-36s %-6s %s', label, path, a)
-
-            if(a != b) {
-               line += ' | memory ' + b
-            }
-
-            if(a != expected || b != expected) {
-               line += ' | expected ' + expected
-            }
-
-            if(differs) {
-               line += ' | ' + (reason ?: 'NOT ALLOWED')
-
-               if(reason == null) {
-                  problems << id + ': pushed ' + a + ', in memory ' + b + ', expected ' + expected
-               }
-            }
-            else if(reason != null) {
-               problems << id + ': allowed to differ (' + reason + '), but gives ' + a + ' on both sides'
-            }
-
-            lines << line
+            lines << judge(String.format('%-36s %-6s', label, path), id, a, b, r[5], problems)
          }
       }
 
@@ -316,13 +339,7 @@ class VSSelPair_Spec extends Specification {
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
       problems.each { println 'PROBLEM ' + it }
-
-      expect:
-      vt.compareData(null)
-      problems.isEmpty()
-
-      where:
-      db << WSPair_Spec.runDbs()
+      return problems
    }
 
    /**
@@ -396,31 +413,8 @@ class VSSelPair_Spec extends Specification {
             }
 
             String id = label + '_' + db
-            String reason = ALLOWED[id]
             String expected = col == 'ts' ? r[3] : r[4]
-            boolean differs = a != b || a != expected || b != expected
-            String line = String.format('%-44s %-6s %s', label, path, a)
-
-            if(a != b) {
-               line += ' | memory ' + b
-            }
-
-            if(a != expected || b != expected) {
-               line += ' | expected ' + expected
-            }
-
-            if(differs) {
-               line += ' | ' + (reason ?: 'NOT ALLOWED')
-
-               if(reason == null) {
-                  problems << id + ': pushed ' + a + ', in memory ' + b + ', expected ' + expected
-               }
-            }
-            else if(reason != null) {
-               problems << id + ': allowed to differ (' + reason + '), but gives ' + a + ' on both sides'
-            }
-
-            lines << line
+            lines << judge(String.format('%-44s %-6s', label, path), id, a, b, expected, problems)
          }
       }
 
@@ -439,17 +433,20 @@ class VSSelPair_Spec extends Specification {
 
    /**
     * Select the ticks from the first one whose label starts with first to the last one whose label starts with
-    * last, as dragging the slider does (selectStart / selectEnd of the viewer's event).
+    * last (with exact, the first ticks whose labels are first and last), as dragging the slider does
+    * (selectStart / selectEnd of the viewer's event).
     * @return null, or why the range cannot be selected
     */
    private static String slide(ViewsheetTest vt, ViewsheetSandbox box, String name, String first, String last,
-                               boolean incl)
+                               boolean exact)
    {
       box.resetAll(new ChangedAssemblyList())
       TimeSliderVSAssembly slider = (TimeSliderVSAssembly) box.getViewsheet().getAssembly(name)
       SelectionValue[] ticks = slider.getSelectionList()?.getSelectionValues() ?: new SelectionValue[0]
-      int start = ticks.findIndexOf { it.getLabel()?.startsWith(first) }
-      int end = ticks.findLastIndexOf { it.getLabel()?.startsWith(last) }
+      int start = exact ? ticks.findIndexOf { it.getLabel() == first } :
+         ticks.findIndexOf { it.getLabel()?.startsWith(first) }
+      int end = exact ? ticks.findIndexOf { it.getLabel() == last } :
+         ticks.findLastIndexOf { it.getLabel()?.startsWith(last) }
 
       if(start < 0 || end <= start) {
          List<SelectionValue> some = ticks.take(3).toList() + ticks.drop(Math.max(0, ticks.length - 3)).toList()
@@ -463,6 +460,40 @@ class VSSelPair_Spec extends Specification {
       event.setSelectEnd(end)
       vt.viewsheetResource.applySelection(name, event, vt.principal)
       return null
+   }
+
+   /**
+    * Judge one pair: a the pushed rows, b the in-memory rows, expected the rows from the data (null: none). A
+    * difference between them must be in ALLOWED under id, and an ALLOWED entry must still differ.
+    * @return the summary line: head, the pushed rows, and what differs with the reason
+    */
+   private static String judge(String head, String id, String a, String b, String expected,
+                               List<String> problems)
+   {
+      boolean offExpected = expected != null && (a != expected || b != expected)
+      String reason = ALLOWED[id]
+      String line = head + ' ' + a
+
+      if(a != b) {
+         line += ' | memory ' + b
+      }
+
+      if(offExpected) {
+         line += ' | expected ' + expected
+      }
+
+      if(a != b || offExpected) {
+         line += ' | ' + (reason ?: 'NOT ALLOWED')
+
+         if(reason == null) {
+            problems << id + ': pushed ' + a + ', in memory ' + b + (expected ? ', expected ' + expected : '')
+         }
+      }
+      else if(reason != null) {
+         problems << id + ': allowed to differ (' + reason + '), but gives ' + a + ' on both sides'
+      }
+
+      return line
    }
 
    /**
