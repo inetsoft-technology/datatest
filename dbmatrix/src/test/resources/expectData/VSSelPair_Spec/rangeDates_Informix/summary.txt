@@ -1,0 +1,12 @@
+ts day 2020-02-28..2020-02-29        memory (5) 1-4, 10
+ts day 2020-02-29..2020-03-01        memory (7) 1-6, 11
+ts day 2020-02-29->2020-03-01        memory (4) 1-4
+ts hour 2020-02-29 23..2020-03-01 00 memory (3) 4-6
+ts hour 2020-02-29 23->2020-03-01 00 memory (1) 4
+ts month 2020 Jan..2020 Feb          memory (5) 1-4, 10
+ts month 2020 Feb->2020 Mar          memory (5) 1-4, 10
+ts year 2019..2020                   memory (9) 1-7, 10, 11
+ts year 2019->2020                   memory (1) 7
+dt day 2020-02-28..2020-02-29        memory (5) 1-3, 8, 9
+dt day 2020-02-29->2020-03-01        memory (4) 1-3, 9
+dt month 2020 Feb..2020 Mar          memory (7) 1-4, 8-10

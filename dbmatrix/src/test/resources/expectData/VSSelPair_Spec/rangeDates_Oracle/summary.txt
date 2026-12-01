@@ -1,0 +1,12 @@
+ts day 2020-02-28..2020-02-29        sql    (5) 1-4, 10
+ts day 2020-02-29..2020-03-01        sql    (7) 1-6, 11
+ts day 2020-02-29->2020-03-01        sql    (4) 1-4
+ts hour 2020-02-29 23..2020-03-01 00 sql    (3) 4-6
+ts hour 2020-02-29 23->2020-03-01 00 sql    (1) 4
+ts month 2020 Jan..2020 Feb          sql    (5) 1-4, 10
+ts month 2020 Feb->2020 Mar          sql    (5) 1-4, 10
+ts year 2019..2020                   sql    (9) 1-7, 10, 11
+ts year 2019->2020                   sql    (1) 7
+dt day 2020-02-28..2020-02-29        sql    (3) 1, 2, 8 | memory (5) 1-3, 8, 9 | expected (5) 1-3, 8, 9 | #82643: the inclusive upper bound of a date column becomes the java.sql.Date of the last day (<= its midnight), pushed it leaves out the Oracle DATE rows of that day with a time; in memory they are kept
+dt day 2020-02-29->2020-03-01        sql    (4) 1-3, 9
+dt month 2020 Feb..2020 Mar          sql    (7) 1-4, 8-10

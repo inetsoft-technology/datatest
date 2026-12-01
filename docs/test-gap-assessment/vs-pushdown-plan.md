@@ -38,7 +38,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 
 **控制内存那一份**：在绑定表的副本上建镜像表并关闭 Merge SQL，选择就在内存执行，数据仍由副本表下推读取（`VSSelPair_Spec` 已验证）。不能直接在绑定表上关闭 Merge SQL：SQL 表达式列会被当成脚本执行。
 
-**运行时镜像**：viewsheet 运行时把绑定表改名为 `<表>_O`，再在上面加一张同名镜像表，选择条件放在镜像表上。所以选择能否下推取决于 `MirrorQuery.isSourceMergeable`：Informix 不支持 max rows，运行时的镜像表不合并，**Informix 上 viewsheet 的选择都在内存执行**，worksheet 预览则会下推。
+**运行时镜像**：viewsheet 运行时把绑定表改名为 `<表>_O`，再在上面加一张同名镜像表，选择条件放在镜像表上。所以选择能否下推取决于 `MirrorQuery.isSourceMergeable`：Informix 不支持 max rows，运行时的镜像表不合并，**Informix 上 viewsheet 的选择都在内存执行**，worksheet 预览则会下推（#82642，待开发答复）。
 
 ## 2. 各路径结论
 
@@ -81,7 +81,10 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | 风险 | 依据 | 下推与内存 |
 |---|---|---|
 | 数值边界是 Double | `parseNumber` 返回 `Double`（:720） | DECIMAL、BIGINT 超过 2^53 时边界失真；REAL 列的边界比较（ws #82378、DB2 REAL 规则） |
-| 时间戳上界为 `下一单位 - 1ms`，类型是 `java.util.Date` | :1227-1254；只有 DATE 列转成 `java.sql.Date` | SQL Server DATETIME 把 `.999` 进位到下一单位的 00:00:00.000，下推多包含边界上的行；VSUtil:756-759 只对 TIME 列处理过这个问题 |
+| 时间戳上界为 `下一单位 - 1ms`，类型是 `java.util.Date` | :1227-1254 | **已确认无问题**（7 个库，日、时、月、年）：下一单位 00:00:00 的行不被选入，SQL Server DATETIME 不进位 |
+| DATE 列的上界被转成 `java.sql.Date` | `RangeCondition.getFixedDateValues` | **已确认**：上界包含时下推成 `<= 最后一天零点`，Oracle DATE 当天带时分秒的行被漏掉，内存保留（#82643）；上界不包含时两边一致 |
+| 刻度数有上限 | 约 1500 个 | 数据跨 22 年时一个日刻度是 6 天，选不到单独一天；与下推无关 |
+| viewer 不允许起止在同一刻度 | `vs-range-slider.component.ts` | 上界包含时最少选两个单位；用例按此取区间 |
 | 刻度四舍五入 | :1215-1311 | 推测：边界落在两个刻度之间时，两边边界相同，结果一致；需要关注的是边界值本身 |
 | 组合 slider 的空串 | `""` 被当成 NULL 后生成 `IS NULL` | 与 2.1 第一行相同 |
 
@@ -221,17 +224,17 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | vsSelNull（已完成：`dbmatrix` 的 `VSSelPair_Spec.selNull`，含大小写、空格各项） | Selection List、Selection Tree 逐项选中 | 见 2.1、2.2 |
 | vsExclude | exclude 空值点 | `''` 行在 SQL 和内存上是否保留 |
 | vsRangeNum | 数值 Range Slider，边界在 2^53 附近、REAL 列 | Double 边界失真 |
-| vsRangeTs | 时间戳 Range Slider，上界包含 | SQL Server `.999` 进位；毫秒行 |
+| vsRangeTs（已完成：`VSSelPair_Spec.rangeDates`，含 DATE 列） | 时间戳、日期 Range Slider，日、时、月、年，上界包含和不包含 | 见 2.3 |
 | vsCalendar | Calendar 选某天、某月、跨月范围；双日历范围 | Oracle DATE 带时间；夏令时那一天（JVM 时区 America/New_York，同 `WSPairDst_Spec`）；:686 |
 | vsChartDate | 图表按 Month、WeekOfYear、Hour 分组，Top N 并列，平均 | 分组数和值；brush 一个按月分组的点后其他组件的明细 |
 | vsCrosstabTotal | 交叉表 Top N + Others + 总计，aoa 与非 aoa | 总计、并列 |
 | vsInputVar | Combo、Text Input、Slider 给变量，列为 DECIMAL、BIGINT、DATE | 变量类型转换 |
 
-vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。接下来依次做 vsRangeTs、vsCalendar、vsRangeNum；然后做 vsChartDate、vsCrosstabTotal、vsExclude；最后做 vsInputVar 和日期比较。`WSPair_Spec` 的白名单和比较逻辑在第二个 vs 用例时抽到 commons。
+vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs 已完成。接下来依次做 vsCalendar、vsRangeNum；然后做 vsChartDate、vsCrosstabTotal、vsExclude；最后做 vsInputVar 和日期比较。`WSPair_Spec` 的白名单和比较逻辑在第二个 vs 用例时抽到 commons。
 
 ## 6. 待确认
 
 - 聚合表（图表、交叉表）上用 Merge SQL = false 的镜像是否同样让聚合在内存执行（vsChartDate 验证）。
-- Informix 上 viewsheet 的选择不下推，是否为预期行为（问开发）。
+- Informix 上 viewsheet 的选择不下推，是否为预期行为（#82642，待开发答复）。
 - 推测的两个 bug：`CalendarVSAssembly:686`、`VSAQuery:902`，样板复现后再报。
 - 日期比较依赖运行日期，是否需要开发提供注入“今天”的方式（ws.md 第 6 节已问过 `DateCondition` 的 Clock 注入）。
