@@ -57,6 +57,8 @@ class WSPair_Spec extends Specification {
          dbs.each { db -> cases.each { c -> [c, c + 'Not'].each { map[it + '_' + db] = reason } } }
       }
       List<String> all = DBS
+      // #82270: since 202611302341 the condition dialogs refuse starting with / contains / like on number and date
+      // columns; worksheets saved with them (like these) still run as before, a decision for them is pending
       String sw = '#82270: starting with on a date pushed with the current date or time as the value; in memory a ' +
          'date-like value (2020-02) is parsed to a date first'
       allow(sw, all, ['pdSw', 'pdtSw'])
@@ -83,7 +85,10 @@ class WSPair_Spec extends Specification {
       String cs = '#78887 (documented in #79386): in memory strings are compared ignoring case ' +
          '(string.compare.casesensitive=false), pushed they follow the database collation'
       String trail = 'the database ignores trailing blanks in =, < and between (database rule)'
-      String pad = '#82548: in memory a CHAR(5) value is compared with its blank padding'
+      // #82548 (fixed in 202611302341): CHAR values are read without the trailing blanks (except on Oracle), so in
+      // memory 'ab' matches the CHAR(5) 'ab   '; the CHAR differences left are case and the database LIKE
+      String padLike = 'pushed LIKE \'ab\' does not match the blank-padded CHAR(5) value in the database, in memory ' +
+         'the value is read trimmed since #82548 (database rule)'
       allow('#82547 [Dev feedback needed]: in memory is null also matches an empty string', all - 'Oracle', ['vsNull'])
       List<String> vsCase = ['vsEq', 'vsEqUpper', 'vsOneOf', 'vsLt', 'vsGt', 'vsBetween', 'vsSw', 'vsSwUpper',
                              'vsContains', 'vsLike', 'vsLikePct']
@@ -93,11 +98,11 @@ class WSPair_Spec extends Specification {
       allow('SQL Server ignores trailing blanks in =, <, between and LIKE (database rule)', ['SQLServer'],
             ['vsEq', 'vsEqUpper', 'vsEqTrail', 'vsOneOf', 'vsGt', 'vsBetween', 'vsLike'])
       allow(cs, ['Oracle', 'Derby', 'PostgreSQL', 'DB2', 'Informix'], ['chSw', 'descLike'])
-      allow(pad, ['Derby', 'PostgreSQL', 'SQLServer', 'DB2', 'Informix'], ['chEq', 'chOneOf'])
-      allow(pad, ['SQLServer', 'Informix'], ['chLike'])
-      allow(pad, ['SQLServer'], ['chGt'])
-      allow(pad + '; ' + cs, ['Derby', 'DB2', 'Informix'], ['chLt', 'chGt'])
-      allow(pad + '; ' + cs, ['PostgreSQL'], ['chGt'])
+      allow(cs, ['Derby', 'PostgreSQL', 'DB2', 'Informix'], ['chEq', 'chOneOf'])
+      allow(cs, ['Derby', 'DB2', 'Informix'], ['chLt'])
+      allow(cs, ['Informix'], ['chLike'])
+      allow(padLike + '; ' + cs, ['Derby', 'PostgreSQL', 'DB2'], ['chLike'])
+      allow(cs + '; PostgreSQL en_US collation order (database rule)', ['PostgreSQL'], ['chGt'])
 
       // pairDst (WSPairDst_Spec)
       allow('#82579 [Dev feedback needed]: a time in the hour skipped by DST (2021-03-14 02:00-02:59, New York) is ' +
