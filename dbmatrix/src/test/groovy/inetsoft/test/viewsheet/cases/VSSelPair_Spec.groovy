@@ -152,8 +152,17 @@ class VSSelPair_Spec extends Specification {
 
          keys.each { String key ->
             vt.initVS(null)
-            String a = pItems[key] ? select(vt, sel + 'P', pItems[key]) : 'no item'
-            String b = mItems[key] ? select(vt, sel + 'M', mItems[key]) : 'no item'
+            String a = 'no item'
+            String b = 'no item'
+
+            if(pItems[key]) {
+               select(vt, sel + 'P', pItems[key])
+            }
+
+            if(mItems[key]) {
+               select(vt, sel + 'M', mItems[key])
+            }
+
             box = sandbox(vt)
             String path = pItems[key] ? plan(box, 'P') : ''
             String mPath = mItems[key] ? plan(box, 'M') : 'memory'
@@ -450,8 +459,8 @@ class VSSelPair_Spec extends Specification {
 
       if(start < 0 || end <= start) {
          List<SelectionValue> some = ticks.take(3).toList() + ticks.drop(Math.max(0, ticks.length - 3)).toList()
-         println 'DEBUG ticks ' + name + ' ' + ticks.length + ': ' + some.collect { it.getValue() + '/' + it.getLabel() }
-         return 'no tick ' + (start < 0 ? first : last + ' after ' + first)
+         return 'no tick ' + (start < 0 ? first : last + ' after ' + first) + ' (' + ticks.length + ' ticks: ' +
+            some.collect { it.getLabel() }.join(', ') + ')'
       }
 
       ApplySelectionListEvent event = new ApplySelectionListEvent()
@@ -598,7 +607,7 @@ class VSSelPair_Spec extends Specification {
    /**
     * select one item, as a click in the viewer does
     */
-   private static String select(ViewsheetTest vt, String name, SelectionValue item) {
+   private static void select(ViewsheetTest vt, String name, SelectionValue item) {
       ApplySelectionListEvent event = new ApplySelectionListEvent()
       event.setType(ApplySelectionListEvent.Type.APPLY)
       ApplySelectionListEvent.Value v = new ApplySelectionListEvent.Value()
@@ -606,7 +615,6 @@ class VSSelPair_Spec extends Specification {
       v.setSelected(true)
       event.setValues([v])
       vt.viewsheetResource.applySelection(name, event, vt.principal)
-      return ''
    }
 
    /**
