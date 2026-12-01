@@ -55,8 +55,8 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 
 | 风险 | 依据 | 下推与内存 |
 |---|---|---|
-| 空串与 NULL 合成一项，选中后生成 NULL 条件 | `SelectionListVSAQuery.java:182` 把 `""` 改成 null | **已确认**（Oracle、Informix 以外的 5 个库，list 和 tree）：下推只返回 NULL 行，`''` 行没有任何一项能选中；内存返回两种行。与 ws #82547、vspara V6 / #80963 同类，待提交 bug |
-| 真实的字符串值 `"null"` 被当成 NULL | list 用 `Tool.getData(..., strictNull=false)`（:325-329）；tree 用 strictNull=true，运行时条件同样是 is null，原因未定位 | **已确认**（7 个库，list 和 tree）：选中文本 'null' 那一项得到 NULL 行（内存还有 `''` 行），选不到这一行，待提交 bug |
+| 空串与 NULL 合成一项，选中后生成 NULL 条件 | `SelectionListVSAQuery.java:182` 把 `""` 改成 null | **已确认**（Oracle、Informix 以外的 5 个库，list 和 tree）：下推只返回 NULL 行，`''` 行没有任何一项能选中；内存返回两种行。与 ws #82547、vspara V6 / #80963 同类（#82640） |
+| 真实的字符串值 `"null"` 被当成 NULL | list 用 `Tool.getData(..., strictNull=false)`（:325-329）；tree 用 strictNull=true，运行时条件同样是 is null，原因未定位 | **已确认**（7 个库，list 和 tree）：选中文本 'null' 那一项得到 NULL 行（内存还有 `''` 行），选不到这一行（#82639） |
 | 大小写、尾部空格 | 不 trim、不转大小写 | **已确认**，与 ws 成对对照相同：Oracle、PostgreSQL、DB2、Derby 下推区分大小写，内存不区分；Derby、DB2、SQL Server 忽略尾部空格（#78887 和数据库规则） |
 | 列表取值与选中后的过滤对不上 | 下推的列表是 SELECT DISTINCT，按数据库排序规则 | **已确认**：MySQL、SQL Server 的列表没有 'ABC'，Derby、DB2、SQL Server 没有 'abc '（合进 'abc'），选 'abc' 时这些行也被选中；内存列表各项都有。数据库规则 |
 | 时间戳值丢毫秒 | 取值字符串格式为 `yyyy-MM-dd HH:mm:ss`（`CoreTool.java:1750`） | 推测：带毫秒的行两边都匹配不上；SQL Server DATETIME 精度为 3 毫秒，结果可能还不同 |

@@ -93,9 +93,9 @@ class VSSelPair_Spec extends Specification {
       allow(distinct, ['Derby', 'DB2', 'SQLServer'], ["'abc '"])
       // Informix: no max rows, so the runtime mirror that a viewsheet puts on a bound table is never merged
       // (MirrorQuery.isSourceMergeable) and P is computed in memory too
-      allow("BUG (to file): the item of the text 'null' selects with \"is null\": the NULL rows (and '' in " +
+      allow("#82639: the item of the text 'null' selects with \"is null\": the NULL rows (and '' in " +
             "memory) instead of product 10", all, ["'null'"])
-      allow("BUG (to file): the list shows '' and NULL as one item; pushed \"is null\" leaves out the '' row " +
+      allow("#82640: the list shows '' and NULL as one item; pushed \"is null\" leaves out the '' row " +
             "(no item can select it), in memory it is kept", all - ['Oracle', 'Informix'], ['null'])
       return map
    }

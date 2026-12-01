@@ -6,9 +6,9 @@ list   'a_c'      sql    (1) 8
 list   'ABC'      sql    (1) 3 | memory (3) 1-3 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
 list   'abc'      sql    (3) 1, 2, 4 | memory (3) 1-3 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation; the database ignores trailing blanks in = (database rule)
 list   'abd'      sql    (1) 11
-list   'null'     sql    (14) 12-25 | memory (15) 6, 12-25 | expected (1) 10 | BUG (to file): the item of the text 'null' selects with "is null": the NULL rows (and '' in memory) instead of product 10
+list   'null'     sql    (14) 12-25 | memory (15) 6, 12-25 | expected (1) 10 | #82639: the item of the text 'null' selects with "is null": the NULL rows (and '' in memory) instead of product 10
 list   'O'Brien'  sql    (1) 9
-list   null       sql    (14) 12-25 | memory (15) 6, 12-25 | expected (15) 6, 12-25 | BUG (to file): the list shows '' and NULL as one item; pushed "is null" leaves out the '' row (no item can select it), in memory it is kept
+list   null       sql    (14) 12-25 | memory (15) 6, 12-25 | expected (15) 6, 12-25 | #82640: the list shows '' and NULL as one item; pushed "is null" leaves out the '' row (no item can select it), in memory it is kept
 list   'abc '            no item | memory (1) 4 | the pushed list is a SELECT DISTINCT, which follows the database collation: the item is merged into another one (database rule, #78887 / #82382)
 tree P: ' abc', 'a%c', 'a_c', 'ABC', 'abc', 'abd', 'null', 'O'Brien', null
 tree M: ' abc', 'a%c', 'a_c', 'abc', 'ABC', 'abc ', 'abd', 'null', 'O'Brien', null
@@ -18,7 +18,7 @@ tree   'a_c'      sql    (1) 8
 tree   'ABC'      sql    (1) 3 | memory (3) 1-3 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
 tree   'abc'      sql    (3) 1, 2, 4 | memory (3) 1-3 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation; the database ignores trailing blanks in = (database rule)
 tree   'abd'      sql    (1) 11
-tree   'null'     sql    (14) 12-25 | memory (15) 6, 12-25 | expected (1) 10 | BUG (to file): the item of the text 'null' selects with "is null": the NULL rows (and '' in memory) instead of product 10
+tree   'null'     sql    (14) 12-25 | memory (15) 6, 12-25 | expected (1) 10 | #82639: the item of the text 'null' selects with "is null": the NULL rows (and '' in memory) instead of product 10
 tree   'O'Brien'  sql    (1) 9
-tree   null       sql    (14) 12-25 | memory (15) 6, 12-25 | expected (15) 6, 12-25 | BUG (to file): the list shows '' and NULL as one item; pushed "is null" leaves out the '' row (no item can select it), in memory it is kept
+tree   null       sql    (14) 12-25 | memory (15) 6, 12-25 | expected (15) 6, 12-25 | #82640: the list shows '' and NULL as one item; pushed "is null" leaves out the '' row (no item can select it), in memory it is kept
 tree   'abc '            no item | memory (1) 4 | the pushed list is a SELECT DISTINCT, which follows the database collation: the item is merged into another one (database rule, #78887 / #82382)

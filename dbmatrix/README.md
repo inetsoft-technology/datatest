@@ -132,8 +132,8 @@ G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算
 
 | 原因 | 涉及 |
 |---|---|
-| 待提交的 bug：文本 'null' 那一项按 is null 选中，得到 NULL 行（内存还有 `''` 行），选不到产品 10 | 'null'（7 个库，list 和 tree） |
-| 待提交的 bug：列表把 `''` 和 NULL 合成一项，下推的 is null 不含 `''` 行，`''` 行在下推时无法选中；内存包含 | null 项（Oracle、Informix 以外） |
+| #82639 文本 'null' 那一项按 is null 选中，得到 NULL 行（内存还有 `''` 行），选不到产品 10 | 'null'（7 个库，list 和 tree） |
+| #82640 列表把 `''` 和 NULL 合成一项，下推的 is null 不含 `''` 行，`''` 行在下推时无法选中；内存包含 | null 项（Oracle、Informix 以外） |
 | #78887 / #79386 内存不区分大小写，下推按库排序规则；尾部空格、SQL Server 不区分大小写（数据库规则） | 'abc'、'ABC' |
 | 数据库规则：下推的列表是 SELECT DISTINCT，按库的排序规则把项合并，内存列表里有、下推列表里没有 | MySQL、SQL Server 的 'ABC'；Derby、DB2、SQL Server 的 'abc ' |
 
