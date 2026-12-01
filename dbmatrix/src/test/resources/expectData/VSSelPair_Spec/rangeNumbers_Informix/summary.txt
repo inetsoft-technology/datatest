@@ -1,0 +1,10 @@
+int number 0..6                      memory (3) 1, 2, 9
+int number 0->8                      memory (5) 1, 2, 4, 8, 9
+dec number -1..2                     memory (4) 3, 4, 6, 7
+dec number 2..3                      memory (4) 1, 2, 8, 9
+dec number -3->0                     memory (2) 4, 10
+rl number 0..1                       memory (7) 1-5, 9, 10
+rl number -1->0                      memory (1) 6
+big number 9007199254740990..9007199254740992 memory (4) 1-3, 11 | expected (3) 1, 2, 11 | #82645: number slider bounds are doubles; 2^53+1 / 2^53+3 compare as the double next to them (in memory except on Oracle, pushed on MySQL, PostgreSQL, SQL Server)
+big number 9007199254740992->9007199254740994 memory (3) 1-3
+big number 9007199254740994->9007199254740996 memory (1) 4 | expected (2) 4, 5 | #82645: number slider bounds are doubles; 2^53+1 / 2^53+3 compare as the double next to them (in memory except on Oracle, pushed on MySQL, PostgreSQL, SQL Server)

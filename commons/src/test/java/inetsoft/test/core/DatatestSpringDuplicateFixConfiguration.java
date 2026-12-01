@@ -48,6 +48,7 @@ import inetsoft.web.composer.vs.controller.VSLayoutService;
 import inetsoft.web.composer.vs.objects.controller.ComposerVSTableController;
 import inetsoft.web.composer.vs.objects.controller.ComposerVSTableService;
 import inetsoft.web.composer.vs.objects.controller.ComposerVSTableServiceProxy;
+import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
 import inetsoft.web.composer.ws.OpenWorksheetController;
 import inetsoft.web.composer.ws.OpenWorksheetControllerServiceProxy;
 import inetsoft.web.composer.ws.assembly.WorksheetEventService;
@@ -73,6 +74,7 @@ import inetsoft.uql.XDataService;
 import inetsoft.web.viewsheet.controller.ImportXLSController;
 import inetsoft.web.viewsheet.controller.ImportXLSControllerService;
 import inetsoft.web.viewsheet.controller.ImportXLSControllerServiceProxy;
+import inetsoft.web.viewsheet.controller.VSCalendarService;
 import inetsoft.web.viewsheet.controller.chart.VSChartAreasServiceProxy;
 import inetsoft.web.viewsheet.controller.chart.VSChartBrushService;
 import inetsoft.web.viewsheet.controller.chart.VSChartShowDetailsService;
@@ -573,6 +575,18 @@ public class DatatestSpringDuplicateFixConfiguration {
    {
       return new VSChartBrushService(coreLifecycleService, viewsheetService,
          mock(VSChartAreasServiceProxy.class));
+   }
+
+   /**
+    * Calendar selections (RuntimeViewsheetResource.applyCalendar); applyCalendar does not use the
+    * property service.
+    */
+   @Bean
+   public VSCalendarService vsCalendarService(
+      CoreLifecycleService coreLifecycleService, ViewsheetService viewsheetService)
+   {
+      return new VSCalendarService(coreLifecycleService, mock(VSObjectPropertyService.class),
+         viewsheetService);
    }
 
    @Bean

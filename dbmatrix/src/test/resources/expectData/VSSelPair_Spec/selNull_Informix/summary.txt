@@ -1,0 +1,24 @@
+list P: ' abc', 'a%c', 'a_c', 'abc', 'ABC', 'abc ', 'abd', 'null', 'O'Brien', null
+list M: ' abc', 'a%c', 'a_c', 'abc', 'ABC', 'abc ', 'abd', 'null', 'O'Brien', null
+list   ' abc'     memory (1) 5
+list   'a%c'      memory (1) 7
+list   'a_c'      memory (1) 8
+list   'abc'      memory (3) 1-3
+list   'ABC'      memory (3) 1-3
+list   'abc '     memory (1) 4
+list   'abd'      memory (1) 11
+list   'null'     memory (15) 6, 12-25 | expected (1) 10 | #82639: the item of the text 'null' selects with "is null": the NULL rows (and '' in memory) instead of product 10
+list   'O'Brien'  memory (1) 9
+list   null       memory (15) 6, 12-25
+tree P: ' abc', 'a%c', 'a_c', 'abc', 'ABC', 'abc ', 'abd', 'null', 'O'Brien', null
+tree M: ' abc', 'a%c', 'a_c', 'abc', 'ABC', 'abc ', 'abd', 'null', 'O'Brien', null
+tree   ' abc'     memory (1) 5
+tree   'a%c'      memory (1) 7
+tree   'a_c'      memory (1) 8
+tree   'abc'      memory (3) 1-3
+tree   'ABC'      memory (3) 1-3
+tree   'abc '     memory (1) 4
+tree   'abd'      memory (1) 11
+tree   'null'     memory (15) 6, 12-25 | expected (1) 10 | #82639: the item of the text 'null' selects with "is null": the NULL rows (and '' in memory) instead of product 10
+tree   'O'Brien'  memory (1) 9
+tree   null       memory (15) 6, 12-25
