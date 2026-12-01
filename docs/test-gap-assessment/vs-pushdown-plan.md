@@ -98,10 +98,10 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 
 | 风险 | 依据 | 下推与内存 |
 |---|---|---|
-| Oracle DATE 带时分秒 | 用的是区间，不是等值 | 推测：没有 ws #82476 那样的问题，需要确认 |
-| 数据库会话时区与 JVM 时区不同；夏令时切换日 | 端点按 JVM 时区计算 | 跨时区、夏令时切换日的行可能归到前一天或后一天（ws #82579） |
-| 周的起始日 | `getFirstDayOfWeek` | 两边用同一组端点，结果应该一致；作为对照点 |
-| 双日历的范围模式 | :667-704；:686 用 `limitRangeMax` 和 `min` 比较 | 推测是 bug：应该和 `max` 比较，样板确认后再报 |
+| Oracle DATE 带时分秒 | 半开区间，端点是 `java.sql.Date` | **已确认无问题**（7 个库；单天、不相邻两天、相邻两天合并、周、月、年，双日历范围及反向选择）：两边都按整天选中 |
+| 数据库会话时区与 JVM 时区不同；夏令时切换日 | 端点按 JVM 时区计算 | 未测：切换发生在 02:00，零点总存在，端点不受影响；时区不同的服务器库测试环境里没有 |
+| 周的起始日 | `getFirstDayOfWeek`，默认周日 | **已确认**：第 5 周为 2020-02-23 至 02-29，两边一致 |
+| 双日历的范围模式 | :667-704；:686 用 `limitRangeMax` 和 `min` 比较 | 代码可疑但无可见影响：`limitRange` 是数据最大日期的下一天，上界不截断时后面没有数据，区间整个在数据之后时两种写法都得到空结果。不报 bug |
 
 ### 2.5 图表、交叉表的聚合
 
@@ -225,16 +225,16 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | vsExclude | exclude 空值点 | `''` 行在 SQL 和内存上是否保留 |
 | vsRangeNum | 数值 Range Slider，边界在 2^53 附近、REAL 列 | Double 边界失真 |
 | vsRangeTs（已完成：`VSSelPair_Spec.rangeDates`，含 DATE 列） | 时间戳、日期 Range Slider，日、时、月、年，上界包含和不包含 | 见 2.3 |
-| vsCalendar | Calendar 选某天、某月、跨月范围；双日历范围 | Oracle DATE 带时间；夏令时那一天（JVM 时区 America/New_York，同 `WSPairDst_Spec`）；:686 |
+| vsCalendar（已完成：`VSSelPair_Spec.calendar`） | Calendar 选天、周、月、年，双日历范围 | 见 2.4 |
 | vsChartDate | 图表按 Month、WeekOfYear、Hour 分组，Top N 并列，平均 | 分组数和值；brush 一个按月分组的点后其他组件的明细 |
 | vsCrosstabTotal | 交叉表 Top N + Others + 总计，aoa 与非 aoa | 总计、并列 |
 | vsInputVar | Combo、Text Input、Slider 给变量，列为 DECIMAL、BIGINT、DATE | 变量类型转换 |
 
-vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs 已完成。接下来依次做 vsCalendar、vsRangeNum；然后做 vsChartDate、vsCrosstabTotal、vsExclude；最后做 vsInputVar 和日期比较。`WSPair_Spec` 的白名单和比较逻辑在第二个 vs 用例时抽到 commons。
+vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar 已完成。接下来做 vsRangeNum；然后做 vsChartDate、vsCrosstabTotal、vsExclude；最后做 vsInputVar 和日期比较。`WSPair_Spec` 的白名单和比较逻辑在第二个 vs 用例时抽到 commons。
 
 ## 6. 待确认
 
 - 聚合表（图表、交叉表）上用 Merge SQL = false 的镜像是否同样让聚合在内存执行（vsChartDate 验证）。
 - Informix 上 viewsheet 的选择不下推，是否为预期行为（#82642，待开发答复）。
-- 推测的两个 bug：`CalendarVSAssembly:686`、`VSAQuery:902`，样板复现后再报。
+- 推测的 bug：`VSAQuery:902`（named group 的 null 项），样板复现后再报。
 - 日期比较依赖运行日期，是否需要开发提供注入“今天”的方式（ws.md 第 6 节已问过 `DateCondition` 的 Clock 注入）。

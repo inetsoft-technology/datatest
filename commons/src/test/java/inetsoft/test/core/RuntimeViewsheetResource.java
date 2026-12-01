@@ -11,7 +11,9 @@ import inetsoft.util.ConfigurationContext;
 import inetsoft.web.composer.vs.objects.controller.ComposerVSTableService;
 import inetsoft.web.composer.vs.objects.event.ConvertToFreehandTableEvent;
 import inetsoft.web.viewsheet.controller.ImportXLSController;
+import inetsoft.web.viewsheet.controller.VSCalendarService;
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent;
+import inetsoft.web.viewsheet.event.calendar.CalendarSelectionEvent;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent;
 import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent;
@@ -199,6 +201,27 @@ public class RuntimeViewsheetResource {
       }
       catch(Exception e) {
          throw new RuntimeException("Failed to apply the selection of " + assemblyName, e);
+      }
+   }
+
+   /**
+    * Apply the dates of a calendar, as the viewer does when a user picks days, weeks, months or
+    * years (VSCalendarController -> VSCalendarService.applyCalendar).
+    */
+   public void applyCalendar(String assemblyName, CalendarSelectionEvent event,
+                             SRPrincipal principal)
+   {
+      CommandDispatcher commandDispatcher = MessageTestUtils.createNoOpCommandDispatcher(principal);
+
+      try {
+         springBean(VSCalendarService.class).applyCalendar(runtimeId, assemblyName, event,
+                 principal, commandDispatcher, "http://localhost:8080/sree");
+      }
+      catch(RuntimeException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         throw new RuntimeException("Failed to apply the dates of " + assemblyName, e);
       }
    }
 

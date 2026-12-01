@@ -1,0 +1,18 @@
+ts day d2020-1-29                            sql    (4) 1-4
+ts twoDays d2020-1-28,d2020-2-1              sql    (4) 5, 6, 10, 11
+ts adjacentDays d2020-1-29,d2020-2-1         sql    (7) 1-6, 11
+ts week w2020-1-5                            sql    (5) 1-4, 10
+ts month m2020-1                             sql    (5) 1-4, 10
+ts year y2019                                sql    (1) 7
+ts range d2020-1-28,d2020-2-1                sql    (8) 1-6, 10, 11
+ts rangeReversed d2020-2-1,d2020-1-28        sql    (8) 1-6, 10, 11
+ts rangeMonths m2020-1,m2020-2               sql    (8) 1-6, 10, 11
+dt day d2020-1-29                            sql    (4) 1-3, 9
+dt twoDays d2020-1-28,d2020-2-1              sql    (3) 4, 8, 10
+dt adjacentDays d2020-1-29,d2020-2-1         sql    (6) 1-4, 9, 10
+dt week w2020-1-5                            sql    (5) 1-3, 8, 9
+dt month m2020-1                             sql    (5) 1-3, 8, 9
+dt year y2019                                sql    (1) 5
+dt range d2020-1-28,d2020-2-1                sql    (7) 1-4, 8-10
+dt rangeReversed d2020-2-1,d2020-1-28        sql    (7) 1-4, 8-10
+dt rangeMonths m2020-1,m2020-2               sql    (7) 1-4, 8-10

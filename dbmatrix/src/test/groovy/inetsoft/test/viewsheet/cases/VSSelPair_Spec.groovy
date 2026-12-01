@@ -29,6 +29,8 @@ import inetsoft.uql.asset.Worksheet
 import inetsoft.uql.asset.internal.AssetUtil
 import inetsoft.uql.erm.DataRef
 import inetsoft.uql.viewsheet.AssociatedSelectionVSAssembly
+import inetsoft.uql.viewsheet.CalendarVSAssembly
+import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo
 import inetsoft.uql.viewsheet.SelectionListVSAssembly
 import inetsoft.uql.viewsheet.SelectionTreeVSAssembly
 import inetsoft.uql.viewsheet.SelectionValue
@@ -39,6 +41,7 @@ import inetsoft.uql.viewsheet.TableVSAssembly
 import inetsoft.uql.viewsheet.Viewsheet
 import inetsoft.uql.viewsheet.internal.VSUtil
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent
+import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
 import org.springframework.test.context.ContextConfiguration
 import spock.lang.Specification
 
@@ -58,7 +61,8 @@ import spock.lang.Specification
  * both sides, and the rows of the two tables are compared. summary.txt (compared with its baseline) holds the two
  * lists, the rows of each selection and whether P really went to SQL. A difference must be in ALLOWED, and an item
  * with an expected result (EXPECTED, from the data) must give it on both sides unless allowed.
- * rangeDates does the same with a range slider on the TIMESTAMP and DATE columns of DB/pairDates1_&lt;db&gt; (RANGES).
+ * rangeDates does the same with a range slider on the TIMESTAMP and DATE columns of DB/pairDates1_&lt;db&gt; (RANGES),
+ * calendar with a single and a double calendar on the same columns (CALENDARS).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
@@ -284,6 +288,118 @@ class VSSelPair_Spec extends Specification {
             String expected = r[5]
             boolean differs = a != b || a != expected || b != expected
             String line = String.format('%-36s %-6s %s', label, path, a)
+
+            if(a != b) {
+               line += ' | memory ' + b
+            }
+
+            if(a != expected || b != expected) {
+               line += ' | expected ' + expected
+            }
+
+            if(differs) {
+               line += ' | ' + (reason ?: 'NOT ALLOWED')
+
+               if(reason == null) {
+                  problems << id + ': pushed ' + a + ', in memory ' + b + ', expected ' + expected
+               }
+            }
+            else if(reason != null) {
+               problems << id + ': allowed to differ (' + reason + '), but gives ' + a + ' on both sides'
+            }
+
+            lines << line
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Calendar selections: [name, double calendar, dates as the viewer sends them, expected TS rows, expected DT
+    * rows]. Dates: d&lt;year&gt;-&lt;month from 0&gt;-&lt;day&gt;, w&lt;year&gt;-&lt;month&gt;-&lt;week of month&gt;,
+    * m&lt;year&gt;-&lt;month&gt;, y&lt;year&gt;. A single calendar ORs its dates (adjacent ones are merged into one
+    * range); a double calendar in range mode selects from the first date to the end of the second. Each day,
+    * week, month or year is a half-open range [start, next start) computed in the JVM time zone. Weeks start on
+    * Sunday (week.start unset): week 5 of February 2020 is 2020-02-23 .. 2020-02-29. Data as in RANGES (all rows).
+    */
+   static final List<List> CALENDARS = [
+      ['day', false, ['d2020-1-29'], '(4) 1-4', '(4) 1-3, 9'],
+      ['twoDays', false, ['d2020-1-28', 'd2020-2-1'], '(4) 5, 6, 10, 11', '(3) 4, 8, 10'],
+      ['adjacentDays', false, ['d2020-1-29', 'd2020-2-1'], '(7) 1-6, 11', '(6) 1-4, 9, 10'],
+      ['week', false, ['w2020-1-5'], '(5) 1-4, 10', '(5) 1-3, 8, 9'],
+      ['month', false, ['m2020-1'], '(5) 1-4, 10', '(5) 1-3, 8, 9'],
+      ['year', false, ['y2019'], '(1) 7', '(1) 5'],
+      ['range', true, ['d2020-1-28', 'd2020-2-1'], '(8) 1-6, 10, 11', '(7) 1-4, 8-10'],
+      ['rangeReversed', true, ['d2020-2-1', 'd2020-1-28'], '(8) 1-6, 10, 11', '(7) 1-4, 8-10'],
+      ['rangeMonths', true, ['m2020-1', 'm2020-2'], '(8) 1-6, 10, 11', '(7) 1-4, 8-10'],
+   ]
+
+   def 'calendar_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsCalendarTs_' + db, 'calendar_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      ['ts', 'dt'].each { String col ->
+         String name = 'vsCalendar' + col.capitalize() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         // a single calendar (CS) and a double calendar in range mode (CD) on each side; an empty calendar adds
+         // no condition, and each selection starts from a newly opened viewsheet
+         build(vt, 'pairDates1_' + db, col + 'Eq_' + db, name) { Viewsheet vs, String t, DataRef c ->
+            ['CS', 'CD'].each { kind ->
+               CalendarVSAssembly cal = new CalendarVSAssembly(vs, kind + t)
+               cal.setTableName(t)
+               cal.setDataRef(c)
+
+               if(kind == 'CD') {
+                  cal.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE)
+               }
+
+               vs.addAssembly(cal)
+            }
+         }
+
+         CALENDARS.each { List r ->
+            String label = col + ' ' + r[0] + ' ' + r[2].join(',')
+            boolean dual = r[1]
+            List<String> dates = r[2]
+            vt.initVS(null)
+
+            ['P', 'M'].each { t ->
+               def event = ImmutableCalendarSelectionEvent.builder()
+                  .dates(dates as String[])
+                  .currentDate1(dates[0].substring(1).replaceAll(/^(\d+-\d+).*$/, '$1'))
+                  .currentDate2(dual ? dates[1].substring(1).replaceAll(/^(\d+-\d+).*$/, '$1') : null)
+                  .build()
+               vt.viewsheetResource.applyCalendar((dual ? 'CD' : 'CS') + t, event, vt.principal)
+            }
+
+            ViewsheetSandbox box = sandbox(vt)
+            String a = ids(box.getVSTableLens('TP', false))
+            String b = ids(box.getVSTableLens('TM', false))
+            String path = plan(box, 'P')
+            String mPath = plan(box, 'M')
+
+            if(mPath != 'memory') {
+               problems << label + ': M is not computed in memory (' + mPath + ')'
+            }
+
+            String id = label + '_' + db
+            String reason = ALLOWED[id]
+            String expected = col == 'ts' ? r[3] : r[4]
+            boolean differs = a != b || a != expected || b != expected
+            String line = String.format('%-44s %-6s %s', label, path, a)
 
             if(a != b) {
                line += ' | memory ' + b
