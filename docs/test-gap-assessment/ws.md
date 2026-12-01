@@ -8,11 +8,11 @@
 - **CI：** `test-ws.yml` 只能手动触发、失败不挡合入；Jenkins 没有 ws 阶段；`InRange_Spec` 在 Linux 上整个跳过，所以**表条件里的 date in 在 CI 上是 0 覆盖**。严格模式之后 CI 没有跑过（最后一次 2026-10-13）。
 - **执行路径：** 全部用 `LIVE_MODE`，没有 `RUNTIME_MODE`。是否下推由 plan 记录并进入基线：`DataComposition_Spec` 的 9 个用例（G5）、G11 样板、8b 和 G12 样板、方言执行检查；成对对照（`WSPair_Spec`）对每个条件各建一张下推表和一张内存表，逐对比较，只允许白名单里写明 bug 号或数据库规则的差异。
 - **各库差异：** 7 个服务器库（Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix）上，G11 的 5 类代表场景、`sqlhelper.xml` 声明的操作（方言执行检查）、条件运算 × 列类型（日期、时间戳、TIME、整数、小数、BIGINT、REAL、VARCHAR、CHAR、布尔、夏令时）的下推与内存对照都已覆盖。ClickHouse 只有 G8、G11 样板（`DB/clickhouseSamples`），方言检查和成对对照待扩充测试数据。
-- **产品单测：** 28 个类、670 个测试（stylebi PR #8046、#8064，已合并），另在 `SQLBoundTableBuiltinVariableTest` 补 2 个（#8746，已合并）；覆盖 lens、unpivot、`RotatedQuery`、排名并列、日期级别与日期条件、数值分段与命名分组、各库日期与统计公式 SQL、上传类型识别与 `CSVLoader`、`CSVInfo`、列类型转换、查询变量按比较列定类型、`XUtil` 与 `PreAssetQuery` 的下推规则。写测试发现的 14 个缺陷全部已修（见 7b）。
-- **datatest 发现的缺陷：** G8 以来报的 ws 缺陷大多已修，基线和白名单已按修复结果更新（`202611302341`）。未修：#82200（WeekOfYear）、#82547（内存 is null 匹配空串）、#82579（夏令时跳过的一小时）；#82270（数字、日期列上的 starting with）只在条件对话框里拒绝，已保存的 worksheet 照旧执行，待定；#82382（分组、去重的大小写规则，文档）待定。
+- **产品单测：** 28 个类、670 个测试（stylebi PR #8046、#8064，已合并），另在 `SQLBoundTableBuiltinVariableTest` 补 2 个（#8746，已合并），混合类型比较补 6 个类、27 个测试（#9079，已合并，其中 3 个是已知缺陷的 `@Disabled` 用例）；覆盖 lens、unpivot、`RotatedQuery`、排名并列、日期级别与日期条件、数值分段与命名分组、各库日期与统计公式 SQL、上传类型识别与 `CSVLoader`、`CSVInfo`、列类型转换、查询变量按比较列定类型、`XUtil` 与 `PreAssetQuery` 的下推规则，以及内存 join、distinct、集合运算、排序分组、条件对不同 Java 类型的同一个值的处理。写测试发现的 14 个缺陷全部已修（见 7b）。
+- **datatest 发现的缺陷：** G8 以来报的 ws 缺陷大多已修，基线和白名单已按修复结果更新（`202611302341`）。未修：#82200（WeekOfYear）、#82547（内存 is null 匹配空串）、#82579（夏令时跳过的一小时）、#82263（内存非等值 join 把 Long 和小数按 long 比）、#82620（内存等值 join 的时间戳键只比到秒）、#82621（单列 distinct 不合并类型不同的相等数值）；#82270（数字、日期列上的 starting with）只在条件对话框里拒绝，已保存的 worksheet 照旧执行，待定；#82382（分组、去重的大小写规则，文档）待定。
 - **本机运行：** 最近一次整套重跑是 2026-11-24（产品 `main` `ad63807e37`：64 个用例 58 通过、5 个跳过，只有 `InRange_Spec` 失败，本机无法改系统日期）。之后新增和修改的用例都单独运行过（更新基线一次、不更新两次，全部通过），整套没有重跑。`WSPair_Spec` 一次约 1 小时，可用 `-Dpair.dbs=` 只跑部分库。
 
-**接下来：** 第 8 节的建议顺序中，8b、G12、方言执行检查、成对对照都已完成；剩下 stylebi 单测（混合类型比较器、内存 join 并发）和 ClickHouse。多库用例已拆到 `dbmatrix` 模块。
+**接下来：** 第 8 节的建议顺序中，8b、G12、方言执行检查、成对对照都已完成；stylebi 单测（混合类型比较器）也已完成；剩下 ClickHouse。多库用例已拆到 `dbmatrix` 模块。
 
 ## 2. 覆盖情况
 
@@ -523,9 +523,9 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 | 类别 | 缺陷 | 缺口 | 补法 |
 |---|---|---|---|
 | 同一操作下推与内存结果不同 | #82263、#82264、#82270、#82271、#82304、#82305、#82200 | 用例只跑一条路径对基线，两条路径不一致看不出来；G8 只手工挑了一部分场景 | 机械化成对对照：条件运算 × 列类型（字符串、整数、小数、日期、布尔）× 数据库，同一份数据各做一张下推表、一张内存表 |
-| 内存比较器遇到混合类型 | #82263（Long 对小数按 long 比）、#82264（类型不同返回 IGNORED，保留所有行对）、#82378（超过 2^53 的 BigDecimal 按 double 比） | 单测只测同类型 | stylebi 单测：join、条件、排序、分组用到的比较器，Long、BigDecimal、Double、String、Date 两两组合 |
+| 内存比较器遇到混合类型 | #82263（Long 对小数按 long 比）、#82264（类型不同返回 IGNORED，保留所有行对）、#82378（超过 2^53 的 BigDecimal 按 double 比） | 单测只测同类型 | **已完成**（stylebi #9079）：等值 join（hash、merge 两个引擎）、非等值 join、distinct（排序、hash 两条路径）、union / intersect / minus、排序分组、条件，Integer、Long、Double、BigDecimal（含不同 scale）与 sql.Date、Timestamp、util.Date 两两组合，期望值按 SQL 语义。报为 #82620、#82621，都在 worksheet 上复现；#82263 也有用例。字符串键对数字键的等值 join 在 hash 引擎上不返回行、在 merge 引擎上返回部分行，但 worksheet 的 join 编辑器不允许类型不同的列建 join（`AssetUtil.isMergeable`），不报 |
 | 少用数据库的方言 | ClickHouse 4 个（#82304～#82307）、Informix（#82290）、#82200 | 方言单测只断言生成的 SQL 文本，只有 Derby 真正执行；`sqlhelper.xml` 标为支持的操作在真实库上未必能执行（ClickHouse 的 union） | `sqlhelper.xml` 声明支持的每项操作在真实库上执行一次：7 个服务器库**已完成**（方言执行检查，第 5 节）；ClickHouse 待扩充测试数据后再做 |
-| 并发与共享状态 | #82290 | 内存 join、union 的两边在线程池里同时执行、共用一个 `VariableTable`，其中不只 `HINT_MAX_ROWS` | stylebi 单测用 H2 复现（H2 在 `sqlhelper.xml` 里同样不支持 SQL 限行），再检查其他共享状态 |
+| 并发与共享状态 | #82290 | 内存 join、union 的两边在线程池里同时执行、共用一个 `VariableTable`，其中不只 `HINT_MAX_ROWS` | **已完成**：#82290 的修复（stylebi #8840）让每个并行成员用自己的 `VariableTable` 副本，带并发单测 `MemberQueryMaxRowsRaceTest`、`MemberQueryVariablesTest`；`VariableTable` 以外的共享状态未查 |
 
 ### 8b. 其他容易出问题的地方（按数据库语义推断；10 项都已在 7 个库上用 probe 验证）
 
@@ -544,7 +544,7 @@ viewsheet 的条件、过滤同样有下推和内存两条路径，做 vs 模块
 
 ### 8c. 建议顺序
 
-1. stylebi 单测：8a 的混合类型比较器、内存 join 并发。
+1. stylebi 单测：8a 的混合类型比较器、内存 join 并发：**已完成**（2026-12-01，stylebi #9079；并发由 #82290 的修复和单测覆盖）。
 2. 8b 的 10 项：**已完成**（2026-11-26，`202611252340` 构建）。第 1、3、7、10 项无问题；第 4、6、9 项是数据库规则；报为 #82378～#82381、#82389、#82390，文档 #82382。已做成样板：`WSMultiDB_Spec.crossSourceJoin`、`bigNumbers`、`nullSemantics`、`caseGrouping`、`numericEdge`、`hourGroup`、`variableCache`（worksheet 同名放在 `DB/` 下，由 `ws_8b_gen.py` 生成），基线保留缺陷的现状，修复后更新（#82389、#82378、#82380 已更新）；查询失败的表修复后放回（#82379、#82381、#82390 的表都已放回）；第 9 项的结果由数据库决定，不做样板。
 3. G12：**已完成**（2026-11-26，`202611260547` 构建），见第 5 节；报为 #82410、#82411，都已修复（`202611300028`），基线已更新、`gtTwo_*` 已放回。
 4. 方言执行检查：7 个服务器库**已完成**（2026-11-26，第 5 节），ClickHouse 待扩充测试数据。
