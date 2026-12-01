@@ -1,88 +1,234 @@
-# vs 下推与内存一致性：分析计划
+# vs 下推与内存一致性：分析与计划
 
 ## 目标
 
-viewsheet 的数据最终落在 worksheet 表上，ws 里已发现的下推与内存不一致（ws.md 第 8 节）在 vs 里会从别的入口出现；vs 还有自己的几条路径：
+viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚合、变量会走到下推（SQL）或内存，部分情况还走 MV。本文档逐条路径确认：条件长什么样、在哪一步决定下推，以及哪些取值会让下推和内存的结果不同。用例只看数据，不沿用现有 vs 用例的书签加 PNG 写法。
 
-- 选择组件把条件加到绑定表上：`ViewsheetSandbox`、`ViewsheetEngine`（`setPreRuntimeConditionList` / `setPostRuntimeConditionList`）。
-- 图表、交叉表的聚合决定下推还是内存：`ChartVSAQuery`、`CrosstabVSAQuery`、`AbstractCrosstabVSAQuery`。
-- 用 MV 时的第三条路径：`mv/trans/*Transformer`（`SelectionDownTransformer`、`AggregateDownTransformer` 等），归 mv 模块，vs 只确认边界。
+代码位置相对于 `stylebi/community/core/src/main/java/inetsoft/`，产品版本为 main `a9e00437bf`。标“推测”的是读代码得出、未经运行确认的结论。
 
-计划分析每条路径上同一操作在下推、内存（以及 MV）上是否给出同样的结果，并按数据库语义设计取值（NULL、重复值、大小写、尾部空格、精度、时区）。
+## 1. 通用机制
 
-## 风险点（按优先级）
+### 条件放到哪
 
-### 1. 选择组件生成的条件
+- `ViewsheetSandbox.refreshRuntimeConditionList`（`report/composition/execution/ViewsheetSandbox.java:4985`）收集各选择组件的 `getConditionList()`，用 AND 连起来。
+- `setRuntimeConditionList`（:5066）按 `post = !isPlain() || !getAggregateInfo().isEmpty()`（:5092）决定位置：
+  - 绑定表是聚合表或交叉表时，条件放到 post（相当于 HAVING）；
+  - 否则放到 pre（WHERE）。pre 条件还会复制到引用这张表的子查询表（:5106-5140）。
+- 以下条件也追加到 pre：图表、表格自身的过滤，日期比较的区间（`getBoundTable` :1207-1228、`appendDateComparisonConditions` :1300-1318），zoom（`ChartVSAQuery.mergeZoomConds` :525-600）。
+- brush 和钻取过滤作用到其他组件，经 `VSAQuery.applySharedCondition`（:656-735）。
 
-相关类：`SelectionListVSAQuery`、`SelectionTreeVSAQuery`、`TimeSliderVSAQuery`、`CalendarVSAQuery`、`AbstractSelectionVSAQuery`。
+### 下推的判定
 
-| 场景 | 可能的问题 | ws 里的对应 |
+- `AssetQuery.isSourceMergeable`（:890-898）：有运行时 MV 时为 false；否则取表的 Merge SQL 属性 `isSQLMergeable()`，就是 ws 表属性对话框里的 Merge SQL。
+- `PreAssetQuery.isQueryMergeable0`（:3229）要求以下几项都能合并：数据源、pre 条件、post 条件、聚合、排名。
+  - 条件（:3291、:1744）：每个属性必须是 SQL 列，或者是可合并的 `SQLExpressionRef` / `DateRangeRef`。
+  - 聚合（:3691）：百分比、Mode、First、Last、Product、Concat、NthLargest、NthSmallest、NthMostFrequent、PthPercentile 不下推；Median 要看数据库是否支持；Derby 上整数列求平均不下推。
+  - 分组（:3610）：time series、named group 不下推；SQL 表达式列只有支持表达式分组时才下推。
+  - 排名（:3571-3602、:3901）：排名带 Others、嵌套分组上的排名、按数据列排名时，聚合不合并。
+- `isMergePreferred`（:5154）：开启驱动数据缓存时，带选择条件的表不下推（表里有 SQL 表达式时例外）。测试环境未开缓存，不影响。
+- 下推的 SQL 由 `ConditionListHandler`（`uql/jdbc/util/ConditionListHandler.java`）生成：
+  - NULL 生成 `IS NULL`（:561）；
+  - 不能精确表示的整数等值生成 `col <> col`（:572-588）。
+
+### 内存比较
+
+- `uql/Condition.evaluate`（:585）。
+- 字符串比较按 `string.compare.casesensitive`，默认 false，即不区分大小写。
+- NULL 运算符（:923-926）匹配 null、`""` 和字符串 `"null"`；SQL 的 `IS NULL` 只匹配真正的 NULL。
+
+**控制内存那一份**：Merge SQL = false 能让一张表整体在内存执行，这是产品自带、用户可设的开关，比 ws 成对用例用的“OR 一个永不为真的脚本条件”更直接。vs 运行时会在绑定表上再生成镜像表、聚合表；这个开关在这几层是否都生效，第一个样板先用 ws 的 `exportMergePlan` 式检查确认（见第 4 节第 3 条）。
+
+## 2. 各路径结论
+
+### 2.1 Selection List
+
+条件由 `uql/viewsheet/SelectionListVSAssembly.getConditionList`（:272）经 `VSUtil.createSelectionConditionList`（`uql/viewsheet/internal/VSUtil.java:689`）生成：
+
+- 选一个值是 `=`，选多个是 `one of`，值按列类型转换。
+- 选中项含 NULL 时生成 `(one of ...) OR col IS NULL`。
+- TIME 列上，选中的每一秒生成 `>= t AND < t+1s`（:765-797）。
+- 没有排除或取反模式；全选就是对所有列出的值做 `one of`。
+
+列表本身的取值由 `AbstractSelectionVSAQuery.getTableAssembly`（:113-165）生成：去掉 pre 运行时条件，distinct 加升序；能下推时就是 `SELECT DISTINCT`。关联状态用 Java `equals` 比较（`SelectionSet.normalize`）。
+
+| 风险 | 依据 | 下推与内存 |
 |---|---|---|
-| Calendar、日期 Range Slider 选某天或某段 | Oracle DATE 带时分秒：下推精确比较，内存按天 | #82476 |
-| 时间、毫秒列上的范围 | SQL Server TIME 下推失败；内存忽略毫秒 | #82475、#82477 |
-| 数值 Range Slider | 边界在 2^53 以上的 BigDecimal；REAL 列 | #82378、DB2 REAL 规则 |
-| Selection List / Tree 选 NULL 或空串 | 生成 `IS NULL` 还是 `= ''`、`IN (...)`；排除模式、取反与 NULL | 8b 第 3 项 |
-| 选中值的大小写、尾部空格 | MySQL、SQL Server 下推不区分，内存区分 | #82382 |
-| 列表本身的取值（distinct） | 列表显示的值与选中后过滤出的行对不上 | #82380 |
+| 空串与 NULL 合成一项，选中后生成 NULL 条件 | `SelectionListVSAQuery.java:182` 把 `""` 改成 null | SQL 只返回 NULL 行（Oracle 的 `''` 就是 NULL，除外）；内存返回 NULL 和 `''` 两种行。与 ws #82547、vspara V6 / #80963 同类 |
+| 真实的字符串值 `"null"` 被当成 NULL | `Tool.getData(..., strictNull=false)`（:325-329） | 两边都错，内存还多匹配 `''` 行 |
+| 大小写、尾部空格 | 不 trim、不转大小写 | Oracle、PostgreSQL、DB2、Derby、Informix 下推区分大小写，内存不区分；尾部空格各库不同（ws.md 第 8 节第 5 项） |
+| 列表取值与选中后的过滤对不上 | distinct 按数据库排序规则，关联状态按 Java `equals` | MySQL、SQL Server 上 'A'、'a' 在列表里合成一项，内存过滤时两种都匹配；尾部空格同理 |
+| 时间戳值丢毫秒 | 取值字符串格式为 `yyyy-MM-dd HH:mm:ss`（`CoreTool.java:1750`） | 推测：带毫秒的行两边都匹配不上；SQL Server DATETIME 精度为 3 毫秒，结果可能还不同 |
 
-### 2. 图表、交叉表的聚合
+### 2.2 Selection Tree
 
-| 场景 | 可能的问题 | ws 里的对应 |
+`uql/viewsheet/SelectionTreeVSAssembly.java:542-700`。
+
+- 列模式：每层生成 `col = v AND (下层条件)`，再用 OR 连接。转换值时 `strictNull=true`，NULL 用 `__null__` 表示，`""` 保持 `""`，与 Selection List 的处理不同。
+- ID 模式：同 Selection List。
+
+**风险**：同一列在 list 和 tree 上选“空”，生成的条件不同；tree 的 `__null__` 在 SQL 和内存里分别怎么处理，要用样板确认。
+
+### 2.3 Range Slider（TimeSlider）
+
+`uql/viewsheet/TimeSliderVSAssembly.getConditionList`（:669）经 `RangeCondition`、`RangeConditionListCreator` 生成 `col >= min AND col <(=) max`：
+
+- 下界总是包含；上界看 `isUpperInclusive()`，组合 slider 总是包含。
+- 组合 slider 生成按字典序展开的条件树，带 `IS NULL` 分支；判断 NULL 时把 null、`""`、`__null__` 都算作 NULL（:288）。
+- 滑块的 min/max 来自一个 MIN/MAX 聚合查询（带 `IS NOT NULL`，`TimeSliderVSAQuery.java:203-228`），或者来自 MV 元数据（数值按 DOUBLE）。刻度值是 double，按小数位四舍五入（:1215-1311）。
+
+| 风险 | 依据 | 下推与内存 |
 |---|---|---|
-| 能下推与不能下推的聚合混用（Median、Mode、计算字段、named group） | 表达式分组列的 SQL 被当 JavaScript 执行 | #82381、#75698 |
-| 日期分组级别 | WeekOfYear 各库不同；小时级别与时区 | #82200、8b 第 7 项 |
-| Top N、Others、按值排序 | 并列值加限行保留的行由数据库决定；先截断再排序 | 8b 第 9 项、#82389 |
-| 总计、小计 | INT 求和下推溢出 | #82390 |
-| 整数列求平均 | SQL Server、DB2 下推为整数 | #76921 |
+| 数值边界是 Double | `parseNumber` 返回 `Double`（:720） | DECIMAL、BIGINT 超过 2^53 时边界失真；REAL 列的边界比较（ws #82378、DB2 REAL 规则） |
+| 时间戳上界为 `下一单位 - 1ms`，类型是 `java.util.Date` | :1227-1254；只有 DATE 列转成 `java.sql.Date` | SQL Server DATETIME 把 `.999` 进位到下一单位的 00:00:00.000，下推多包含边界上的行；VSUtil:756-759 只对 TIME 列处理过这个问题 |
+| 刻度四舍五入 | :1215-1311 | 推测：边界落在两个刻度之间时，两边边界相同，结果一致；需要关注的是边界值本身 |
+| 组合 slider 的空串 | `""` 被当成 NULL 后生成 `IS NULL` | 与 2.1 第一行相同 |
 
-### 3. 交互产生的条件
+### 2.4 Calendar
 
-- Brush、Zoom、Exclude：图上的点转成条件，点的值经过格式化或日期分组（按月分组后 brush 得到月份范围条件），会碰到 Oracle DATE、时区问题。
-- Show Details、钻取：明细查询的条件与图上的分组值能否对上（NULL 组、Others 组、named group）。
-- 表格列头的过滤、排序：多在内存做，与下推结果是否一致。
+`uql/viewsheet/CalendarVSAssembly`：
 
-### 4. 输入组件作为变量值
+- 选中的每一天、周、月、年生成半开区间 `col >= start AND col < nextStart`（`appendCondition` :216-241）。相邻区间会合并，多段之间用 OR 连接。
+- 区间端点按 JVM 默认时区（`new GregorianCalendar()`）计算；周的起始日取 `Tool.getFirstDayOfWeek()`。
+- 端点类型（`convertToSqlDate` :1117）：DATE 列用 `java.sql.Date`，TIME_INSTANT 列用 `java.sql.Timestamp`，其他类型用 `java.util.Date`。
 
-相关类：`InputVSAQuery`；Combo、Radio、TextInput 绑定条件变量。
+| 风险 | 依据 | 下推与内存 |
+|---|---|---|
+| Oracle DATE 带时分秒 | 用的是区间，不是等值 | 推测：没有 ws #82476 那样的问题，需要确认 |
+| 数据库会话时区与 JVM 时区不同；夏令时切换日 | 端点按 JVM 时区计算 | 跨时区、夏令时切换日的行可能归到前一天或后一天（ws #82579） |
+| 周的起始日 | `getFirstDayOfWeek` | 两边用同一组端点，结果应该一致；作为对照点 |
+| 双日历的范围模式 | :667-704；:686 用 `limitRangeMax` 和 `min` 比较 | 推测是 bug：应该和 `max` 比较，样板确认后再报 |
 
-- 变量类型与列类型不一致：数值表达式列按字符串绑定（#82379）、Float 对 DECIMAL（#82410）、Long 对 2^53 以上（#82378）。
-- 多选给 one of、无值时条件是否被忽略。
+### 2.5 图表、交叉表的聚合
 
-### 5. 日期比较、相对日期
+**图表**：`ChartVSAQuery.getTableAssembly`（:1219 起），下推的判定在 :1747-1898。
 
-- Date Comparison 自动生成的日期区间和分组（`ChartVSAQuery`、`AbstractCrosstabVSAQuery`）：区间端点（到当前时刻还是当天结束、滚动的 Last N months，见 ws.md G12 相对日期）；下推时数据库时区与 JVM 时区。
+- 可以聚合再聚合（aoa）、分组能下推（`DataVSAQuery.isGroupSupportPushdown` :235），并且有百分比、排名或可合并的聚合计算字段时：基表保留 GROUP BY 并下推，排名、百分比、Others 在镜像表 `TABLE_VS<name>_mirror` 里用内存计算（:1812-1856）。
+- 有排名或百分比但不能 aoa 时，不用 MV（:1859-1868）。
 
-### 6. 用 MV 与不用 MV
+**交叉表**：`AbstractCrosstabVSAQuery.pushDownAggregate`（:1431）。
 
-- `SelectionDownTransformer`、`AggregateDownTransformer` 等把选择、聚合改写到 MV：第三条路径。由 mv 模块负责，vs 只记录边界，避免重复。
+- 不能 aoa，且有 post 条件、组合计或公式不能下推时，聚合不下推（:1435-1440）。
+- 总计、小计、Top N、Others 始终由 `CrossTabFilter` / `SummaryFilter` 在内存计算（:643-720）。下推时它们处理的是数据库算好的部分聚合；不下推时处理的是原始行。
 
-### 7. Cube、Embedded、Calc 表
+**日期分组**：`uql/asset/DateRangeRef.getExpression`（:1040-1150）把分组级别映射到 `sqlhelper.xml` 里的函数。
 
-相关类：`CubeVSAQuery`、`EmbeddedTableVSAQuery`、`CalcTableVSAQuery`。
+- DAY_OF_YEAR、WEEK_OF_MONTH、整周这几个级别直接走内存（:1121-1132）。
+- 周起始日不是周日时，WEEK 级别也走内存（:1046-1050）。
 
-- 不走 SQL 下推，基本在内存；风险是内存比较器遇到混合类型（#82263、#82264）。
+| 风险 | 依据 | 下推与内存 |
+|---|---|---|
+| WeekOfYear | Oracle `to_char(..,'WW')`、MySQL `week()+1`、SQL Server `datepart(week)` | 各库不同（ws #82200，未修） |
+| NULL 日期分到哪一组 | Derby `hour_part` 遇到 NULL 返回 0（sqlhelper.xml:436） | 推测：下推多出一个 0 组，内存是 NULL 组 |
+| 整数列求平均 | SQL Server、DB2 下推得到整数 | ws #76921；Derby 不下推 |
+| INT 求和溢出 | | ws #82390 已修，vs 路径只需抽样确认 |
+| Top N 并列、Others | 交叉表在内存排名，输入行序随是否下推而变 | 并列值保留哪一行可能不同 |
+| 总计 | 对部分聚合再聚合与对原始行聚合 | 两边求和结果应该一致；avg、distinct count 的总计要看 aoa 的规则 |
+| 计算字段、named group、表达式分组列 | 不可合并时整块回到内存 | 表达式列的 SQL 被当 JavaScript 执行（ws #82381、#75698） |
 
-## 方法
+### 2.6 交互：brush、zoom、exclude、show details、钻取
 
-沿用 ws 的成对对照（ws.md 第 5 节 `WSPair_Spec`）：
+- 图上选中的点由 `ChartVSSelectionUtil.getVSSelection`（:70）转成条件，见 `ChartVSAssemblyInfo.getConditionList`（:254）和 `createCondition`（:726-849）。
+  - 属性是分组列。日期分组的点生成的是在分组值上做等值，例如 `Month(date) = 2024-03-01`，不是日期区间。能否下推取决于那个 `DateRangeRef`。
+  - 空值或 null 生成 NULL 运算符。
+  - Others 在没有展开时保留字面值 `"Others"`（:773-780）。
+  - 非整数数值生成 `BETWEEN v-0.0001 AND v+0.0001`。
+- exclude 经 `ConditionUtil.negate`（`uql/asset/internal/ConditionUtil.java:48`）取反，每个非 NULL 项都加上 `OR col IS NULL`。
+- show details：图表在 `ChartVSAQuery:1661-1691`，交叉表在 `AbstractCrosstabVSAQuery:1302-1357`，都会去掉聚合；named group 由 `VSAQuery.replaceGroupValues`（:786-1000）展开。
+- 钻取用同一个 `getConditionList(VSSelection)`（`VSChartDrillHandler` :110-132）。
 
-1. 同一个 vs 组件做两份：一份绑定下推的表，一份绑定同一张表的内存版（条件与永不为真的隐藏脚本列条件用 OR 连接，整组条件留在内存）。
-2. 对两份组件做同样的选择或交互，比较结果；差异只允许出现在白名单里（写 bug 号或数据库规则）；每个库存一个汇总基线。
-3. 期望值另按 SQL 语义独立计算核对。
-4. 覆盖 7 个服务器库（Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix），ClickHouse 待扩充数据后再做。
-5. 运行时 worksheet 的心跳由 `WorksheetTest` 刷新；vs 用的 `ViewsheetTest` 是否同样需要，开始时先确认。
-6. 用例放在 `dbmatrix` 模块，共用 `dbmatrix-storage.zip` 里 `DB/` 下的 worksheet 和数据源；`WSPair_Spec` 的比较与白名单逻辑届时抽到 commons 共用；用例与测试点补进 `dbmatrix/README.md`。
+| 风险 | 下推与内存 |
+|---|---|
+| exclude 空值点得到 NOT NULL | SQL `IS NOT NULL` 保留 `''` 行，内存去掉 |
+| brush 按周或按小时分组的点 | 继承 WeekOfYear、小时函数在 SQL 和内存上的差异 |
+| brush 小数点用 ±0.0001 | DECIMAL 与 DOUBLE 列上的近似值；REAL 列在 DB2 上提升精度 |
+| 未展开的 Others | 什么都匹配不上，或者匹配到真实的值 "Others" |
+| named group 的 null 项 | 推测是 bug：`VSAQuery:902` 用 AND 连接 one of 里的 null 项 |
 
-## 建议顺序
+### 2.7 输入组件作变量
 
-1. 第 1 类：Calendar、Range Slider、Selection List / Tree 选 NULL 与大小写。几乎每个 dashboard 都用。
-2. 第 2 类：图表的日期分组、Top N。已知问题最多。
-3. 第 4 类：输入组件作变量。
-4. 第 3、5 类：交互和日期比较。
-5. 第 7 类：Cube、Embedded、Calc 表的混合类型。
-6. 第 6 类只与 mv 模块核对边界。
+- `ViewsheetSandbox.refreshVariable`（:4675-4775）把选中的值放进 `VariableTable`：单选是一个值，多选总是数组。
+- 值的类型：
+  - Text Input 是解析后的值（`TextInputVSAssemblyInfo:414`）；
+  - Slider、Spinner 是 Number，会被限制在 min/max 之间；
+  - 绑定数据的 Combo、Radio 由内存 `DistinctTableLens` 生成列表（`InputVSAQuery.java:642-665`），类型按列类型。
+- 变量进入 ws 条件后，与 ws 条件一样下推或在内存执行。
 
-## 开始前要确认
+**风险**：变量类型与列类型不一致，与 ws 的 #82379、#82410、#82378 同类；多选时 `one of` 接数组。vs 只多出“组件给出什么类型的值”这一层，样板按组件类型 × 列类型组合。
 
-- 先盘点 vs 各模块（vscalc、vsfreehand、vspara、vsscript 等）现有用例覆盖了哪些组件和交互，避免重复。
-- 先看产品代码里每类组件的条件在哪一步生成、是否可能下推，再定样板。
+### 2.8 日期比较
+
+- 每个时间段生成一个 BETWEEN 条件，值是 `java.util.Date`（`DateComparisonInfo` :827、:1348）。起点和终点都归零到 00:00（:1368-1497）。
+- 时区、周起始日、一年第一周的最少天数（7）取自 `new GregorianCalendar()`（:2277）；以今天为终点时用 `new Date()`。
+- 区间追加到 pre 条件，可以下推。
+
+**风险（推测）**：TIME_INSTANT 列上终点是 00:00 且包含在内，终点那一天的其余时间两边都会被丢掉，结果一致但可能与预期不同。结果还随运行日期、JVM 时区变化，用例要固定“今天”，或者只比较两边是否一致。
+
+### 2.9 MV
+
+- 入口：`ViewsheetSandbox.getBoundTable`（:1245-1262）调用 `MVManager.findRuntimeMV`。
+- 转换链（`MVTransformer` :429-535）：SelectionUp、NamedSelection、NamedGroup、SelectionDown、AggregateDown、RangeSelection。
+- 用 MV 时 `isSourceMergeable` 为 false。
+- 归 mv 模块（`MVTest.compareWithoutMV` 已比较用与不用 MV 的结果）。本计划不重复，只在样板数据上抽查一次用 MV 的结果，确认与内存那一份一致。
+
+### 2.10 Cube、Embedded、Calc 表
+
+- `CubeVSAQuery` 是 `ChartVSAQuery`、`AbstractCrosstabVSAQuery` 的基类，不只用于 cube，按常规路径下推。
+- Embedded 数据源只在内存执行，风险是混合类型的比较器（#82263、#82264），归入 stylebi 单测（ws-next-todo 8a），不在本计划内。
+- `CalcTableVSAQuery`（:179-200）内部用 `CrosstabVSAQuery`。公式能否下推看 `isPushDownFormula`（:1294-1340）：两列公式、带 N 的公式不下推。风险同 2.5。
+
+### 2.11 runtime viewsheet 超时
+
+- 与 runtime worksheet 相同（`RuntimeSheet.isTimeout` :274-284）：3 分钟没有心跳，或空闲超过 30 分钟，就会被 `WorksheetEngine.RecycleTask` 回收。
+- 测试要像 `RuntimeWorksheetResource.startHeartbeat` 一样，在 `RuntimeViewsheetResource` 里加心跳。
+
+## 3. 现有覆盖
+
+- 现有 vs 用例都没有在 7 个服务器库上比较下推和内存：
+  - vsothers（vscalc、vscrosstab、vsfreehand、vspara、otherassembly）、chart、vsexport、vsscript 的每个用例只跑它保存的 viewsheet 绑定的那一个库；
+  - 选择状态靠书签恢复，结果大多是 PNG。
+- 唯一比较两条路径的是 mv 模块的 `compareWithoutMV`，比较的是用与不用 MV。
+- 下推与内存的成对比较只有 dbmatrix 的 `WSPair_Spec`、`WSPairDst_Spec`，都是 worksheet。
+- commons 里没有在 selection list、slider、calendar 上做选择的 API。在代码里设状态的写法只在 mv 的几个 spec 里有（`TopMV_RuntimeAssets_Spec` :549-557、`IncrementalDataChange_Spec` :1883-1911），没有共用的工具方法。
+
+## 4. 方法
+
+1. **只看数据**：每个组件的结果导出为 txt，不比较图片。
+   - 选择组件之后，导出绑定表的明细，加上列表自己的取值和状态。
+   - 图表、交叉表导出数据集。
+   - 变量和交互之后，导出受影响组件的数据。
+2. **在代码里设状态**：在测试里打开 `DB/` 下的样板 viewsheet，用组件 API 直接设选中值、范围、变量值，或者发 brush、zoom 事件，不用书签。同一组取值循环跑 7 个库。工具方法放进 commons（`VSStateHelper` 一类），基于 mv spec 里已有的写法。
+3. **两份结果**：同一个 viewsheet、同一组状态跑两遍。
+   - 第一遍绑定表保持原样（下推）；
+   - 第二遍在运行时把绑定表的 Merge SQL 设为 false（内存）。
+
+   用例先导出每份的执行路径（数据源和条件是否合并），确认第二遍真的在内存执行；这一步要为 vs 补写类似 `WorksheetTest.exportMergePlan` 的检查。
+4. **期望值独立核对**：每个样板的数据只有几十行，取值都是精心挑选的。期望行由用例按 SQL 语义写出，或者用 JDBC 直接对库查出。两份结果都与期望比较，差异按 bug 号或数据库规则记入白名单。
+5. **复用 dbmatrix**：
+   - 用例放进 `dbmatrix`，样板 viewsheet 放进 `dbmatrix-storage.zip` 的 `DB/`，绑定现有的 pair 系列 worksheet，数据就是 `pairDates`、`pairNumbers`、`pairStrings`。
+   - 把 `WSPair_Spec` 里的 `DBS`、`runDbs`、`allow(...)` 白名单、`summarize`、`rows`、`ids`（改成可配置主键列）抽到 commons，ws 和 vs 共用。
+   - 用例和测试点补进 `dbmatrix/README.md`。
+6. **心跳**：`RuntimeViewsheetResource` 增加心跳，与 worksheet 的一样。
+7. **范围**：7 个服务器库（Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix）；ClickHouse 等数据扩充后再加。
+
+## 5. 第一批样板
+
+数据沿用 pair 系列 worksheet 里已有的取值：NULL、`''`、大小写、尾部空格、2^53 以上、毫秒、23:59:59、夏令时。
+
+| 样板 | 组件和操作 | 检查点 |
+|---|---|---|
+| vsSelNull | Selection List 选空项；Selection Tree 选空项；exclude 空值点 | `''` 行在 SQL 和内存上是否返回；list 与 tree 是否一致；值 `"null"` |
+| vsSelCase | Selection List 选 'a'、'a '；列表取值 | 列表项数与过滤行数是否对得上（MySQL、SQL Server 与其他库） |
+| vsRangeNum | 数值 Range Slider，边界在 2^53 附近、REAL 列 | Double 边界失真 |
+| vsRangeTs | 时间戳 Range Slider，上界包含 | SQL Server `.999` 进位；毫秒行 |
+| vsCalendar | Calendar 选某天、某月、跨月范围；双日历范围 | Oracle DATE 带时间；夏令时那一天（JVM 时区 America/New_York，同 `WSPairDst_Spec`）；:686 |
+| vsChartDate | 图表按 Month、WeekOfYear、Hour 分组，Top N 并列，平均 | 分组数和值；brush 一个按月分组的点后其他组件的明细 |
+| vsCrosstabTotal | 交叉表 Top N + Others + 总计，aoa 与非 aoa | 总计、并列 |
+| vsInputVar | Combo、Text Input、Slider 给变量，列为 DECIMAL、BIGINT、DATE | 变量类型转换 |
+
+建议顺序：先做 vsSelNull，同时把 Merge SQL 开关和执行路径检查、状态设置工具、心跳、commons 抽取一起做出来；然后依次做 vsSelCase、vsRangeTs、vsCalendar、vsRangeNum；接着做 vsChartDate、vsCrosstabTotal；最后做 vsInputVar 和日期比较。
+
+## 6. 待确认
+
+- Merge SQL = false 在 vs 运行时生成的镜像表、聚合表上是否同样让整条链在内存执行（第一个样板验证）。
+- 推测的两个 bug：`CalendarVSAssembly:686`、`VSAQuery:902`，样板复现后再报。
+- 日期比较依赖运行日期，是否需要开发提供注入“今天”的方式（ws.md 第 6 节已问过 `DateCondition` 的 Clock 注入）。
