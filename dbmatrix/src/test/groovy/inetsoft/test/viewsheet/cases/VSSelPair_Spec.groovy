@@ -1064,7 +1064,9 @@ class VSSelPair_Spec extends Specification {
       }
 
       String text = 'error ' + root.getClass().getSimpleName()
-      return root.getClass() in [Exception, RuntimeException] && root.getMessage() ?
+      // exactly these two classes, not their subclasses
+      boolean generic = root.getClass() == Exception || root.getClass() == RuntimeException
+      return generic && root.getMessage() ?
          text + ': ' + root.getMessage().readLines()[0] : text
    }
 
