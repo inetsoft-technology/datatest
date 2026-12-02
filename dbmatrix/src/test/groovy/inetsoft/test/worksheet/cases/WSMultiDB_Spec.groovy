@@ -141,8 +141,8 @@ class WSMultiDB_Spec extends Specification {
       // ge: PRICE >= PRICE keeps the ties, 3 rows everywhere.
       // bigHalf: BIG >= HALF is 1 row (75 >= 40.5) in SQL. In memory (and Informix_bigHalf) 3 rows except on Oracle
       // (BIG is a BigDecimal there): a Long against a decimal is compared as long, 75 >= 75.5 (#82263).
-      // strNumMem: PRICE >= PSTR (number vs string) keeps all 12 pairs: different column types make the comparer ignore
-      // the condition (#82264); compared as numbers it is 3 rows.
+      // strNumMem: PRICE >= PSTR (number vs string) is compared as numbers in memory, 3 rows (it kept all 12 pairs
+      // before #82264 was fixed).
       // caseCmp: PRODUCT_NAME >= LOWER(PRODUCT_NAME): binary order in Oracle, DB2, Derby (0 rows), case-insensitive in
       // MySQL, SQL Server, PostgreSQL (its collation) and in memory, Informix included (6 rows), as documented for
       // #78887 / #79386.
@@ -222,8 +222,8 @@ class WSMultiDB_Spec extends Specification {
       // nothing matches (ClickHouse has no ESCAPE; the wildcards used to stay, #82304, fixed).
       // CH_padEq: trailing space kept everywhere. CH_nullEmpty: a String is never NULL in ClickHouse ('' is not null),
       // memory treats '' as null (ids 1-3).
-      // >= joins: ge 5 rows both; bigHalf 4 pushed, 5 in memory (#82263); strNumMem keeps all 9 pairs (#82264);
-      // caseCmp: binary order in ClickHouse (9 rows), case-insensitive in memory (1).
+      // >= joins: ge 5 rows both; bigHalf 4 pushed, 5 in memory (#82263); strNumMem 5 rows, compared as numbers
+      // (#82264, fixed); caseCmp: binary order in ClickHouse (9 rows), case-insensitive in memory (1).
       // CH_fullJoin: the side without a match is NULL pushed and in memory (ClickHouse used to fill default values,
       // join_use_nulls = 0, #82305, fixed).
       // CH_minus = 1.732 pushed and in memory. Statistics by boolean_col match an independent computation; dates are
@@ -321,7 +321,11 @@ class WSMultiDB_Spec extends Specification {
       // baseline keeps 20 until #82382 decides the rule: re-check distJs_mix_ then.
       // Which spelling stands for a case-insensitive group (grpJs_mix_, MySQL and SQL Server grp_mix_: az or AZ)
       // depends on the order the database sends the rows in.
+      // The same for PAD where the database ignores the trailing space: AZ or 'AZ ' stands for the group (grp_pad_,
+      // dist_pad_, distMem_pad_; Derby and Informix returned either one), so those values are compared without the
+      // trailing space (the number of groups is still checked).
       wstest.executeWS('1^2^__NULL__^DB/caseGrouping', null, null)
+      trimPadGroups(wstest.createExportFileByCase('1^2^__NULL__^DB/caseGrouping', 'x', null).parentFile)
 
       expect:
       wstest.compareData(null)
@@ -535,5 +539,26 @@ class WSMultiDB_Spec extends Specification {
 
       expect:
       wstest.compareData(null)
+   }
+
+   /**
+    * Remove the trailing blanks of the values of the pushed PAD groups of the databases that ignore them (MySQL,
+    * SQL Server, DB2, Derby, Informix): which spelling the database returns for a group depends on its row order.
+    */
+   private static void trimPadGroups(File dir) {
+      ['grp_pad_', 'dist_pad_', 'distMem_pad_'].each { prefix ->
+         ['MySQL', 'SQLServer', 'DB2', 'Derby', 'Informix'].each { db ->
+            File file = new File(dir, prefix + db + '.txt')
+
+            if(file.exists()) {
+               List<String> lines = file.readLines('UTF-8')
+               // the first two lines are the size and the header
+               List<String> trimmed = lines.take(2) + lines.drop(2).collect { line ->
+                  line.split(', ', -1).collect { it.replaceAll(/\s+$/, '') }.join(', ')
+               }
+               file.setText(trimmed.join('\n') + '\n', 'UTF-8')
+            }
+         }
+      }
    }
 }

@@ -1,16 +1,16 @@
 The data size(row x col) is:(15 x 1)
 PAD
-AZ 
+AZ
 CA
-CO 
-CT 
-FL 
-IL 
-MA 
+CO
+CT
+FL
+IL
+MA
 MD
 NJ
-NV 
+NV
 NY
-PA 
+PA
 TX
 WA

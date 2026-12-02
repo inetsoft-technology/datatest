@@ -387,9 +387,9 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 - MV 已按数据库的 LIKE 大小写规则匹配（#79417、#80152：`SQLHelper.getLikeCaseSensitivity`，Oracle、PostgreSQL、DB2、Derby、H2 为区分），worksheet 的内存路径仍按 `string.compare.casesensitive`。同一个下推与内存的差异，产品在 MV 侧处理了，ws 侧没有。
 
 **G8 样板（`WSMultiDB_Spec.nonEquiJoin`、`stringCompare`、`stringOps`、`postCondition`（dbmatrix），`WSData_Spec.dateInRolling`，worksheet 同名放在 `DB/` 下）：** Oracle、MySQL、Derby、PostgreSQL、SQL Server、DB2、Informix 各一组表，打开 `exportMergePlan`。同一份 PRODUCTS 数据上每个用例做两张表：下推的一张，内存的一张（join 的一边带脚本表达式列，条件放在脚本表达式副本上），plan 确认两条路径。测试库没有的值用 SQL 表达式列造出（`CAST(PRICE AS BIGINT)`、`PRICE + 0.5`、PRICE 转字符串、`LOWER(PRODUCT_NAME)`、名字加尾部空格）。期望值在运行前按各库语义推出，运行结果与之一致：
-- `>=` join，L = 产品 4、21、13、16（价格 75、40、35、29），R = 18、22、20（75、40、79）。PRICE >= PRICE 在两条路径上都是 3 行，相等的值保留。BIGINT >= PRICE + 0.5：下推 1 行，内存 3 行（Oracle 的 BIGINT 读成 BigDecimal，为 1 行），Long 与小数按 long 比，75 >= 75.5 成立（#82263）。数字 >= 字符串（只在内存）：4×3 共 12 行全保留，两列类型不同时比较器返回 IGNORED（#82264）；按数字比应为 3 行。名字 >= 小写名字：Oracle、DB2、Derby 按二进制序 0 行，MySQL、SQL Server、PostgreSQL（排序规则）和内存不区分大小写 6 行。
+- `>=` join，L = 产品 4、21、13、16（价格 75、40、35、29），R = 18、22、20（75、40、79）。PRICE >= PRICE 在两条路径上都是 3 行，相等的值保留。BIGINT >= PRICE + 0.5：下推 1 行，内存 3 行（Oracle 的 BIGINT 读成 BigDecimal，为 1 行），Long 与小数按 long 比，75 >= 75.5 成立（#82263）。数字 >= 字符串（只在内存）：按数字比，3 行（#82264 已修，之前 12 行全保留）。名字 >= 小写名字：Oracle、DB2、Derby 按二进制序 0 行，MySQL、SQL Server、PostgreSQL（排序规则）和内存不区分大小写 6 行。
 - 字符串条件：= `netstorage`、starting with `net`、contains `inch`、like `%lcd`，下推后 Oracle、PostgreSQL、DB2、Derby 区分大小写，MySQL、SQL Server 不区分，内存不区分；名字加尾部空格 = `NetStorage`，MySQL、SQL Server、Derby、DB2 忽略尾部空格，Oracle、PostgreSQL 和内存不忽略。大小写和空格的差异是已定的行为（#78887 决定只改文档，#79386），基线固定现状。
-- #82263、#82264、#82270 的基线固定的是现在的结果（#82270 的修复不改变已保存的 worksheet，`202611302341` 复查结果不变）；#82271、#82491 已修（202611300028），基线已按修复后的结果更新。#82263、#82264 的复现 worksheet 建在 `Examples/Orders` 上，附在 bug 里。
+- #82263、#82270 的基线固定的是现在的结果（#82270 的修复不改变已保存的 worksheet，`202611302341` 复查结果不变）；#82271、#82491 已修（202611300028），#82264 已修（stylebi#9002），基线已按修复后的结果更新。#82263、#82264 的复现 worksheet 建在 `Examples/Orders` 上，附在 bug 里。
 - worksheet 由 `.claude/workflow-shared/datatest-gap/ws_g8_gen.py` 生成。
 - 字符串运算（`stringOps`）：LIKE `Green\ Planet`、`Green [P]lanet` 在各库和内存都按字面比较，不返回（PostgreSQL、MySQL、Informix 曾把 `\` 当转义符，SQL Server 曾把 `[P]` 当字符集，返回产品 4；#82271 已修）。starting with `Wireless_` 在各库和内存都不返回（`_` 已转义，#79610）。数字列上 contains `.` 这种非数字值在各库和内存都不返回（#82491 已修；之前下推时变成 contains `0.0`，内存返回全部 25 行）。数字、日期列上的 starting with 下推时值先转成列的类型（`'2'` → 2.0，`'2001'` → 当天日期），Oracle、SQL Server 查不到 2、20-25，各库都找不到 2001 年的日期；内存按文本比较（#82270：条件对话框已拒绝数字、日期列上的文本运算符，已保存的条件照旧执行，结果不变，待定）。PostgreSQL、Derby 不支持数字、日期列的 LIKE，查询失败，只保留它们的内存表。空串当 null：Oracle（把 `''` 存为 NULL）和内存返回产品 1-3，其他库不返回，代码里是有意的写法，不报。
 - Informix：join、union 都不下推（plan 为 false），`Informix_bigHalf` 也在内存算，同样得到 #82263 的 3 行；字符串条件区分大小写，比较时忽略尾部空格（`padEq` 返回 25），LIKE 里的 `\` 按字面（`likeBs` 不返回；修复前返回产品 4，#82271），starting with 加 `ESCAPE '!'`，`_` 按字面；数字、日期列上的 LIKE 报 `Wildcard matching may not be used with non-character types`，只保留内存表。
@@ -398,7 +398,7 @@ spec 里设置的上传 `fileType` 不起作用：类型由 `TextUtil.detectType
 - ClickHouse（`WSMultiDB_Spec.clickhouseSamples`，worksheet `DB/clickhouseSamples`，由 `ws_ch_gen.py` 生成）：服务器上没有 ORDERS、PRODUCTS，G8、G11 里在 ClickHouse 上会不同的场景都放在 `default.base_type`（20 行固定数据）上，每个场景一张下推表、一张内存表。
   - 大小写：`upper(string_col)` 上用小写值做 =、starting with、contains、like，ClickHouse 不返回，内存返回 id 1（已定的行为）。尾部空格两边都不忽略。ClickHouse 的 String 不会是 NULL，空串的 is null 下推不返回，内存返回 1-3。
   - LIKE：ClickHouse 22.1 不支持 `ESCAPE` 语法，starting with `hel_`、contains `l%o` 下推后 `_`、`%` 曾仍是通配符、返回 hello（#82304，已修复）；现在下推与内存都按字面，不返回。
-  - join：ge 两边 5 行；bigHalf 下推 4 行、内存 5 行（#82263）；数字对字符串保留全部 9 对（#82264）；名字对大写名字下推按二进制序 9 行、内存 1 行。
+  - join：ge 两边 5 行；bigHalf 下推 4 行、内存 5 行（#82263）；数字对字符串按数字比 5 行（#82264 已修）；名字对大写名字下推按二进制序 9 行、内存 1 行。
   - full outer join：下推后没匹配上的一侧曾填默认值（`join_use_nulls=0`，id 为 0，#82305，已修复）；现在与内存一样为 NULL。
   - minus 下推和内存都是 1.732；统计聚合下推与内存一致，并与独立计算一致；日期分组不下推；单独的 top、distinct 分别是 5、3 行。
   - 不放进样板：Covariance/Correlation 下推（SQL 里 Float64 加 Decimal，ClickHouse 报类型错误，#82307）。union（生成的 `UNION` 不带 ALL/DISTINCT，#82306）、带最大行数的表参与内存 join（20 行而不是 5 行，#82290）修复后已放回。
