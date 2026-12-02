@@ -31,6 +31,8 @@ import inetsoft.uql.asset.AssetEntry
 import inetsoft.uql.asset.ColumnRef
 import inetsoft.uql.asset.GroupRef
 import inetsoft.uql.asset.MirrorTableAssembly
+import inetsoft.uql.asset.NamedRangeRef
+import inetsoft.uql.asset.SNamedGroupInfo
 import inetsoft.uql.asset.SourceInfo
 import inetsoft.uql.asset.TableAssembly
 import inetsoft.uql.asset.Worksheet
@@ -61,6 +63,8 @@ import inetsoft.uql.viewsheet.internal.VSUtil
 import inetsoft.util.Tool
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent
 import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
+import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent
+import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent
 import org.springframework.test.context.ContextConfiguration
 import spock.lang.Specification
 
@@ -90,7 +94,8 @@ import java.text.SimpleDateFormat
  * WHERE over the GROUP BY subquery): VS grouped and counted, and number columns summed and averaged
  * (AGG_NUMBERS). compositeSlider selects ranges of a composite slider on (VS, PRODUCT_ID) (COMPOSITE_RANGES).
  * mixedMerge selects on VS and on a script calculated field together (MIXED). chartDate compares charts grouped
- * by date levels on the two tables (CHARTS).
+ * by date levels on the two tables (CHARTS). brush brushes every point of a chart and takes its Show Details
+ * (BRUSH_CHARTS).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
@@ -182,6 +187,20 @@ class VSSelPair_Spec extends Specification {
           ['year', 'quarter', 'month', 'week', 'day', 'hour', 'quarterOfYear', 'monthOfYear', 'weekOfYear',
            'dayOfMonth', 'dayOfWeek', 'hourOfDay'].collect { 'chart:ts ' + it } +
           ['month', 'day', 'dayOfWeek'].collect { 'chart:dt ' + it })
+
+      // brush: keys "brush:<chart>_<db>" hold for every point of the chart that differs, brushed or shown in details
+      put("#82200: Week of Year pushed is the database's own week function, so the points and the brushed rows " +
+          'differ from the Sunday-based weeks in memory', ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'],
+          ['brush:ts weekOfYear'])
+      put('#82978: Derby hour_part maps a NULL date to 0: pushed, hour 0 holds the NULL rows and there is no ' +
+          'NULL point', ['Derby'], ['brush:ts hourOfDay'])
+      put('#83008: a point with a fraction is brushed as BETWEEN v-0.0001 AND v+0.0001; DB2 compares the ' +
+          'decimals exactly and also selects 2.4999 and 2.5001', ['DB2'], ['brush:dec'])
+      put('#83007: a whole-number point is brushed with = and a string value; the PostgreSQL query fails',
+          ['PostgreSQL'], ['brush:dec', 'brush:rl'])
+      put("#83009: the empty member of G is pushed as is null, so '' is a blank point outside G (selecting " +
+          'the NULL rows) except on Oracle; #78887 / #82382: case and trailing blanks of the members follow the ' +
+          'database pushed, in memory G and H both match abc and ABC', all, ['brush:vs named group'])
 
       // mixedMerge: keys "mixed:<scenario>_<db>"
       put(cs, ['Oracle', 'PostgreSQL'], ['mixed:vs abc'])
@@ -842,7 +861,8 @@ class VSSelPair_Spec extends Specification {
    }
 
    /**
-    * A chart on table tname: the dimension dim at the date level of spec[1] (none when null), ranked by spec[2],
+    * A chart on table tname: the dimension dim at the date level of spec[1] (no dimension when null, the values
+    * themselves when NONE_DATE_GROUP), ranked by spec[2],
     * and Count(id), Sum, Average of id (of dim when there is no dimension).
     */
    private static void addChart(Viewsheet vs, String name, String tname, DataRef dim, String id, List spec) {
@@ -855,7 +875,10 @@ class VSSelPair_Spec extends Specification {
          measure = id
          VSChartDimensionRef ref = new VSChartDimensionRef((DataRef) dim.clone())
          ref.setGroupColumnValue(dim.getName())
-         ref.setDateLevelValue(spec[1] + '')
+         // NONE_DATE_GROUP: a dimension on the values themselves (a number column)
+         if(spec[1] != XConstants.NONE_DATE_GROUP) {
+            ref.setDateLevelValue(spec[1] + '')
+         }
 
          if(spec[2] != null) {
             ref.setRankingOptionValue(spec[2][0] + '')
@@ -928,6 +951,216 @@ class VSSelPair_Spec extends Specification {
       }
 
       return base.getAggregateInfo().isEmpty() ? 'rows' : 'sql+mem'
+   }
+
+   /**
+    * Brushed charts (vsBrush): name -> [sheet, table, setup of the dimension (dim, id column), expected rows per
+    * point]. Each chart shows Count(PRODUCT_ID) by one dimension; every point is brushed (the table TP / TM on the
+    * same worksheet table receives the brush, VSAQuery.applySharedCondition) and its Show Details is taken, on
+    * both sides. A point is named as pointKey() shows it. The expected rows are those of the point's group in the
+    * data (RANGES, NUMBER_RANGES, the VS values of selNull). Named groups: G = abc, '' (the empty member stands
+    * for '' and NULL, as the blank item of a list), H = ABC, abd.
+    */
+   static final Map<String, List> BRUSH_CHARTS = [
+      'ts month': ['pairDates1_', 'tsEq_', { VSChartDimensionRef d, String id ->
+         d.setDateLevelValue(XConstants.MONTH_DATE_GROUP + '') },
+         ['1999-12-01 00:00': '(1) 9', '2019-12-01 00:00': '(1) 7', '2020-02-01 00:00': '(5) 1-4, 10',
+          '2020-03-01 00:00': '(3) 5, 6, 11', '2021-01-01 00:00': '(1) 8', 'null': '(14) 12-25']],
+      'ts weekOfYear': ['pairDates1_', 'tsEq_', { VSChartDimensionRef d, String id ->
+         d.setDateLevelValue(XConstants.WEEK_OF_YEAR_DATE_GROUP + '') },
+         ['1': '(3) 7-9', '9': '(5) 1-4, 10', '10': '(3) 5, 6, 11', 'null': '(14) 12-25']],
+      'ts hourOfDay': ['pairDates1_', 'tsEq_', { VSChartDimensionRef d, String id ->
+         d.setDateLevelValue(XConstants.HOUR_OF_DAY_DATE_GROUP + '') },
+         ['0': '(4) 1, 2, 5, 6', '12': '(2) 8, 10', '13': '(2) 3, 11', '23': '(3) 4, 7, 9', 'null': '(14) 12-25']],
+      // the Others point stands for the months left out (1999-12, 2019-12, 2021-01)
+      'ts month top 3 others': ['pairDates1_', 'tsEq_', { VSChartDimensionRef d, String id ->
+         d.setDateLevelValue(XConstants.MONTH_DATE_GROUP + '')
+         d.setRankingOptionValue(XCondition.TOP_N + '')
+         d.setRankingNValue('3')
+         d.setRankingColValue('Count(' + id + ')')
+         d.setGroupOthersValue('true') },
+         ['2020-02-01 00:00': '(5) 1-4, 10', '2020-03-01 00:00': '(3) 5, 6, 11', "'Others'": '(3) 7-9',
+          'null': '(14) 12-25']],
+      // a point with a fraction is brushed as BETWEEN v-0.0001 AND v+0.0001, a whole number with =
+      'dec': ['pairNumbers1_', 'decEq_', { VSChartDimensionRef d, String id -> },
+         ['-2.5': '(1) 10', '-0.0001': '(1) 4', '0': '(1) 6', '0.1': '(1) 3', '1': '(1) 7', '2.4999': '(1) 8',
+          '2.5': '(2) 1, 2', '2.5001': '(1) 9', '100': '(1) 11', '12345678.9999': '(1) 5', 'null': '(14) 12-25']],
+      'rl': ['pairNumbers2_', 'rlEq_', { VSChartDimensionRef d, String id -> },
+         ['-0.1': '(1) 6', '0': '(1) 9', '0.1': '(2) 1, 2', '0.15': '(1) 3', '0.3333333': '(1) 10', '0.5': '(1) 4',
+          '1': '(1) 5', '2.718': '(1) 7', '100.25': '(1) 8', '10000000000': '(1) 11', 'null': '(14) 12-25']],
+      'vs named group': ['pairStrings1_', 'vsEq_', { VSChartDimensionRef d, String id ->
+         SNamedGroupInfo info = new SNamedGroupInfo()
+         info.setDataRef(d.getDataRef())
+         info.setGroupValue('G', ['abc', ''])
+         info.setGroupValue('H', ['ABC', 'abd'])
+         d.setNamedGroupInfo(info)
+         d.setGroupType(String.valueOf(NamedRangeRef.DATA_GROUP)) },
+         ["'G'": '(17) 1, 2, 6, 12-25', "'H'": '(2) 3, 11', "' abc'": '(1) 5', "'a%c'": '(1) 7', "'a_c'": '(1) 8',
+          "'abc '": '(1) 4', "'O'Brien'": '(1) 9', "'null'": '(1) 10']],
+   ]
+
+   static final Map<String, String> BRUSH_SHEETS = ['pairDates1_': 'Ts', 'pairNumbers1_': 'Dec',
+                                                    'pairNumbers2_': 'Rl', 'pairStrings1_': 'Vs']
+
+   def 'brush_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsBrush_' + db, 'brush_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+      Set<String> usedGroups = []
+
+      BRUSH_CHARTS.eachWithIndex { e, n ->
+         String chart = e.key
+         List spec = e.value
+         String name = 'vsBrush' + n + BRUSH_SHEETS[spec[0]] + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name, null, null) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            String id = cols.getAttribute(0).getName()
+            ChartVSAssembly assembly = new ChartVSAssembly(vs, 'C' + t)
+            assembly.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSChartDimensionRef dim = new VSChartDimensionRef((DataRef) c.clone())
+            dim.setGroupColumnValue(c.getName())
+            spec[2](dim, id)
+            assembly.getVSChartInfo().addXField(dim)
+            VSChartAggregateRef agg = new VSChartAggregateRef()
+            agg.setColumnValue(id)
+            agg.setFormulaValue('Count')
+            assembly.getVSChartInfo().addYField(agg)
+            vs.addAssembly(assembly)
+         }
+
+         vt.initVS(null)
+         ViewsheetSandbox box = sandbox(vt)
+         Map<String, List<String>> points = ['P', 'M'].collectEntries { t ->
+            DataSet data = (DataSet) box.getData('C' + t)
+            [(t): (0..<data.getRowCount()).collect { pointKey(data.getData(0, it)) }]
+         }
+         String measure = ((ChartVSAssembly) box.getViewsheet().getAssembly('CP')).getVSChartInfo().getYField(0)
+            .getFullName()
+         lines << chart + ' points P: ' + points.P.join(', ')
+         lines << chart + ' points M: ' + points.M.join(', ')
+         String group = 'brush:' + chart + '_' + db
+
+         (points.P + points.M).unique().each { String point ->
+            Closure<String> selected = { String t ->
+               points[t].contains(point) ? measure + '^INDEX:' + points[t].indexOf(point) : null
+            }
+
+            // brush: the rows of the table on the same worksheet table
+            vt.initVS(null)
+            List<String> brushed = ['P', 'M'].collect { t ->
+               if(selected(t) == null) {
+                  return 'no point'
+               }
+
+               VSChartBrushEvent event = new VSChartBrushEvent()
+               event.setChartName('C' + t)
+               event.setRangeSelection(false)
+               event.setSelected(selected(t))
+               vt.viewsheetResource.brushOnChart(event, vt.principal)
+               return null
+            }
+            box = sandbox(vt)
+            String a = brushed[0] ?: idsOrError(box, 'TP')
+            String b = brushed[1] ?: idsOrError(box, 'TM')
+
+            if(points.M.contains(point) && plan(box, 'V_MM_TM') != 'memory') {
+               problems << chart + ' ' + point + ': the brushed table M is not computed in memory'
+            }
+
+            lines << judge(String.format('brush   %-22s %-18s %-6s', chart, point, plan(box, 'V_MP_TP')),
+                           'brush:' + chart + ' ' + point + '_' + db, a, b, spec[3][point], problems, group,
+                           usedGroups)
+
+            // Show Details of the point
+            vt.initVS(null)
+            List<String> details = ['P', 'M'].collect { t ->
+               if(selected(t) == null) {
+                  return 'no point'
+               }
+
+               VSChartShowDetailsEvent event = new VSChartShowDetailsEvent()
+               event.setChartName('C' + t)
+               event.setColumn(0)
+               event.setRangeSelection(false)
+               event.setSelected(selected(t))
+
+               try {
+                  return detailIds(vt.viewsheetResource.showDetailOnChart(event, 'C' + t, vt.principal))
+               }
+               catch(Exception ex) {
+                  return error(ex)
+               }
+            }
+            lines << judge(String.format('details %-22s %-18s %-6s', chart, point, ''),
+                           'details:' + chart + ' ' + point + '_' + db, details[0], details[1], spec[3][point],
+                           problems, group, usedGroups)
+         }
+
+         if(ALLOWED[group] != null && !usedGroups.contains(group)) {
+            problems << group + ': allowed to differ (' + ALLOWED[group] + '), but every point gives its rows'
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * a chart point as summary.txt shows it: a date as yyyy-MM-dd HH:mm, a number without trailing zeros, a string
+    * quoted, null for NULL
+    */
+   private static String pointKey(Object v) {
+      return v == null ? 'null' : v instanceof Date ? new SimpleDateFormat('yyyy-MM-dd HH:mm').format((Date) v) :
+         v instanceof Number ? number(v) : "'" + v + "'"
+   }
+
+   /**
+    * ids() of a table assembly, or error() when its query fails
+    */
+   private static String idsOrError(ViewsheetSandbox box, String name) {
+      try {
+         return ids(box.getVSTableLens(name, false))
+      }
+      catch(Exception ex) {
+         return error(ex)
+      }
+   }
+
+   /**
+    * the PRODUCT_IDs of a Show Details table (the column whose header ends with product_id, in any case)
+    */
+   private static String detailIds(TableLens lens) {
+      if(lens == null) {
+         return 'no details'
+      }
+
+      Integer col = (0..<lens.getColCount()).find {
+         String.valueOf(lens.getObject(0, it)).toLowerCase().endsWith('product_id')
+      }
+
+      if(col == null) {
+         return 'no product_id column'
+      }
+
+      List<Integer> list = []
+
+      for(int r = 1; lens.moreRows(r); r++) {
+         Object v = lens.getObject(r, col)
+         list << (v == null ? -1 : ((Number) v).intValue())
+      }
+
+      return idList(list)
    }
 
    /**
@@ -1138,8 +1371,24 @@ class VSSelPair_Spec extends Specification {
    private static String judge(String head, String id, String a, String b, String expected,
                                List<String> problems)
    {
+      return judge(head, id, a, b, expected, problems, null, null)
+   }
+
+   /**
+    * @param group a key of ALLOWED that holds for every differing item of a group (e.g. all the points of a chart),
+    * used when id has no entry of its own; its use is added to usedGroups (the caller checks that a group entry
+    * was used at least once)
+    */
+   private static String judge(String head, String id, String a, String b, String expected,
+                               List<String> problems, String group, Set<String> usedGroups)
+   {
       boolean offExpected = expected != null && (a != expected || b != expected)
       String reason = ALLOWED[id]
+
+      if(reason == null && group != null && (a != b || offExpected) && ALLOWED[group] != null) {
+         reason = ALLOWED[group]
+         usedGroups << group
+      }
       String line = head + ' ' + a
 
       if(a != b) {
