@@ -137,7 +137,7 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | compositeSlider | range slider，组合值 (VS, PRODUCT_ID) | 按 PRODUCT_ID 找刻度取区间（`COMPOSITE_RANGES`）：只含 NULL、NULL 到 `''`、`''` 到 ' abc'、大小写相邻、尾部空格、文本 'null'、全部 | 期望为两端刻度之间显示的产品 |
 | mixedMerge | 两个 selection list：VS 和 vs 脚本计算字段 E（`field['VS']`） | 只选 VS、只选 E、两者同值（`MIXED`） | summary 的 split 表示可合并的条件下推、其余在内存（`PreAssetQuery.mergeWhere`） |
 | chartDate | 图表：TS 按年、季、月、周、日、时、季度、月份、年内第几周、月内第几天、星期几、小时分组；Month 的 Top 3、Top 4（并列）、Bottom 2，带或不带 Others；DT 按月、日、星期几；INT 求和（超过 2^31）、平均 | 计数、求和、平均 PRODUCT_ID（`CHARTS`，期望按数据推出） | 每组的值、NULL 组；summary 的路径：sql 一条 SQL，rows 用 SQL 读行、内存分组（排名图表、Derby 不下推的级别），memory 全在内存 |
-| brush | 图表（Month、WeekOfYear、HourOfDay、Month Top 3 带 Others、DEC、REAL、VS 的 named group：G = abc 和空值，H = ABC 和 abd）+ 同表的表格 | 逐点 brush（`VSChartBrushService`，`Count(...)^INDEX:<行>`）和 show details（`BRUSH_CHARTS`） | 每个点 brush 后表格的行、show details 的行，与按数据推出的期望比较；ALLOWED 可按整张图给出（`brush:<图>_<库>`），图里没有差异时条目算过时 |
+| brush | 图表（Month、WeekOfYear、HourOfDay、Month Top 3 带 Others、DEC、REAL、VS 的 named group：G = abc 和空值，H = ABC 和 abd）+ 同表的表格 | 逐点 brush（`VSChartBrushService`，`Count(...)^INDEX:<行>`）和 show details（`BRUSH_CHARTS`） | 每个点 brush 后表格的行、show details 的行，与按数据推出的期望比较；ALLOWED 按点给出（`brush:<图> <点>_<库>`、`details:<图> <点>_<库>`） |
 | crosstabTotal | 交叉表（`intEq`，产品 INT_IDS）：INT 行，Sum、Count、Average、Distinct Count、Max、Min、Median；Top 2 / Top 3（边界并列）+ Others；INT 小计加 PRODUCT_ID 内层；总计开或关（`CROSSTABS`）；`tsEq` 上按 Year(TS) 分组的 Sum 加总计、Average 加或不加总计（`CROSSTAB_YEARS`，全部单元格与期望比较） | 打开 viewsheet 读交叉表 | 两边的全部单元格；总计、小计、Others 行与期望比较；summary 的路径：sql 下推 GROUP BY（总计、Others 在内存），rows 只读行，memory 全在内存 |
 | selNumbers | selection list：INT、DEC、REAL、BIGINT 列（`SEL_NUMBERS`） | 逐项选中 | 期望为取值等于该项的产品（2.5 与 2.5000 同值），NULL 项为 12-25 |
 | nullMeasures | 图表、交叉表（带总计，所有公式 / 只用能合并的公式）：DEC 按加入的 SQL 表达式维度 GRP 分 A（无 NULL）、B（部分 NULL）、C（全为 NULL）（`NULL_COMPONENTS`） | 打开 viewsheet 读取 | 每组每个度量的值与 `NULL_EXPECTED` 比较 |
@@ -163,12 +163,14 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | #83009 named group 的空值成员下推成 is null；#78887 / #82382 成员的大小写、尾部空格 | brush vs named group（7 个库） |
 | 数据库规则：DB2 上整数列的平均取整（同 #76921） | crosstabTotal average, no totals、year average, no totals（DB2） |
 | #83022 聚合不下推时日期级别失效，每个时间戳一行 | crosstabTotal year average, totals（7 个库） |
-| #83026 数值 SQL 表达式列上 `=` 的值按字符串绑定，PostgreSQL 查询失败、MySQL 按 double 比较 | selNumbers 的 int、dec、rl、big（PostgreSQL，按整列），big 9007199254740992（MySQL） |
+| #83026 数值 SQL 表达式列上 `=` 的值按字符串绑定，PostgreSQL 查询失败、MySQL 按 double 比较 | selNumbers 的 int、dec、rl、big（PostgreSQL，每一项），big 9007199254740992（MySQL） |
 | #83027 Oracle NUMBER(19) 超过 2^53 的相邻值在列表里合成一项 | selNumbers big 9007199254740992、9007199254740993（Oracle） |
-| #83028 列类型 float、MySQL 返回 double，选中值转成 float 后不在列表里，选择被丢掉 | selNumbers rl（MySQL，按整列） |
+| #83028 列类型 float、MySQL 返回 double，选中值转成 float 后不在列表里，选择被丢掉 | selNumbers rl（MySQL 上 -0.1、0.1、0.15、0.3333333、2.718） |
 | 数据库规则：Derby 上 DECIMAL 的平均截到 4 位小数 | nullMeasures chart（Derby） |
 
 基线和上表对应 stylebi main community `aa77dc496d`（2026-12-02 构建）。#82639、#82640、#82643、#82645 在这个构建上已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
+
+`ALLOWED` 的条目按点、按项逐个列出（`brush:<图> <点>_<库>`、`num:<列> <项>_<库>` 等），一个条目只对应一个已知差异；没有条目的差异、不再有差异的条目都让用例失败。PostgreSQL 的 `brush`、`selNumbers` 基线里有 `error Exception: Failed to execute query ...` 行（#83007、#83026）：这两个 bug 修复后这些行会变成正确的行，用例因条目不再有差异而失败，届时删掉对应条目、重新生成这两个库的 `summary.txt`。
 
 Informix 不支持 max rows，viewsheet 运行时在绑定表上加的镜像表不合并（`MirrorQuery.isSourceMergeable`），P 也在内存计算，summary 里 P 显示 memory（#82642，待开发答复）。
 

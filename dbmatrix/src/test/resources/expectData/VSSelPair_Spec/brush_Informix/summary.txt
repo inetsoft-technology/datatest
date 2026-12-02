@@ -102,10 +102,10 @@ brush   vs named group         'a_c'              memory (1) 8
 details vs named group         'a_c'                     (1) 8
 brush   vs named group         'abc '             memory (1) 4
 details vs named group         'abc '                    (1) 4
-brush   vs named group         'G'                memory (18) 1-3, 6, 12-25 | expected (17) 1, 2, 6, 12-25 | #83009: the empty member of G is pushed as is null, so '' is a blank point outside G (selecting the NULL rows) except on Oracle; #78887 / #82382: case and trailing blanks of the members follow the database pushed, in memory G and H both match abc and ABC
-details vs named group         'G'                       (18) 1-3, 6, 12-25 | expected (17) 1, 2, 6, 12-25 | #83009: the empty member of G is pushed as is null, so '' is a blank point outside G (selecting the NULL rows) except on Oracle; #78887 / #82382: case and trailing blanks of the members follow the database pushed, in memory G and H both match abc and ABC
-brush   vs named group         'H'                memory (4) 1-3, 11 | expected (2) 3, 11 | #83009: the empty member of G is pushed as is null, so '' is a blank point outside G (selecting the NULL rows) except on Oracle; #78887 / #82382: case and trailing blanks of the members follow the database pushed, in memory G and H both match abc and ABC
-details vs named group         'H'                       (4) 1-3, 11 | expected (2) 3, 11 | #83009: the empty member of G is pushed as is null, so '' is a blank point outside G (selecting the NULL rows) except on Oracle; #78887 / #82382: case and trailing blanks of the members follow the database pushed, in memory G and H both match abc and ABC
+brush   vs named group         'G'                memory (18) 1-3, 6, 12-25 | expected (17) 1, 2, 6, 12-25 | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation
+details vs named group         'G'                       (18) 1-3, 6, 12-25 | expected (17) 1, 2, 6, 12-25 | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation
+brush   vs named group         'H'                memory (4) 1-3, 11 | expected (2) 3, 11 | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation
+details vs named group         'H'                       (4) 1-3, 11 | expected (2) 3, 11 | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation
 brush   vs named group         'null'             memory (1) 10
 details vs named group         'null'                    (1) 10
 brush   vs named group         'O'Brien'          memory (1) 9

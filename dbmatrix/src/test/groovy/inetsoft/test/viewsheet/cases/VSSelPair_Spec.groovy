@@ -9,6 +9,7 @@ import inetsoft.report.composition.execution.AssetQuery
 import inetsoft.report.composition.execution.AssetQuerySandbox
 import inetsoft.report.composition.execution.ChartVSAQuery
 import inetsoft.report.composition.execution.CrosstabVSAQuery
+import inetsoft.report.composition.execution.CubeVSAQuery
 import inetsoft.report.composition.execution.ViewsheetSandbox
 import inetsoft.test.ConfigurationContextInitializer
 import inetsoft.test.IntegrationTestConfiguration
@@ -197,19 +198,37 @@ class VSSelPair_Spec extends Specification {
            'dayOfMonth', 'dayOfWeek', 'hourOfDay'].collect { 'chart:ts ' + it } +
           ['month', 'day', 'dayOfWeek'].collect { 'chart:dt ' + it })
 
-      // brush: keys "brush:<chart>_<db>" hold for every point of the chart that differs, brushed or shown in details
-      put("#82200: Week of Year pushed is the database's own week function, so the points and the brushed rows " +
-          'differ from the Sunday-based weeks in memory', ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'],
-          ['brush:ts weekOfYear'])
-      put('#82978: Derby hour_part maps a NULL date to 0: pushed, hour 0 holds the NULL rows and there is no ' +
-          'NULL point', ['Derby'], ['brush:ts hourOfDay'])
-      put('#83008: a point with a fraction is brushed as BETWEEN v-0.0001 AND v+0.0001; DB2 compares the ' +
-          'decimals exactly and also selects 2.4999 and 2.5001', ['DB2'], ['brush:dec'])
-      put('#83007: a whole-number point is brushed with = and a string value; the PostgreSQL query fails',
-          ['PostgreSQL'], ['brush:dec', 'brush:rl'])
-      put("#83009: the empty member of G is pushed as is null, so '' is a blank point outside G (selecting " +
-          'the NULL rows) except on Oracle; #78887 / #82382: case and trailing blanks of the members follow the ' +
-          'database pushed, in memory G and H both match abc and ABC', all, ['brush:vs named group'])
+      // brush: keys "brush:<chart> <point>_<db>" and "details:<chart> <point>_<db>", one per point that differs
+      def brush = { String reason, List<String> dbs, String chart, List<String> points ->
+         dbs.each { db -> points.each { pt -> ['brush:', 'details:'].each { map[it + chart + ' ' + pt + '_' + db] = reason } } }
+      }
+      String weeks = "#82200: Week of Year pushed is the database's own week function, so the points and the " +
+         'brushed rows differ from the Sunday-based weeks in memory'
+      brush(weeks, ['MySQL', 'SQLServer', 'DB2'], 'ts weekOfYear', ['1', '53'])
+      brush(weeks, ['Oracle'], 'ts weekOfYear', ['1', '9', '10', '53'])
+      brush(weeks, ['PostgreSQL'], 'ts weekOfYear', ['1', '52', '53'])
+      brush('#82978: Derby hour_part maps a NULL date to 0: pushed, hour 0 holds the NULL rows and there is no ' +
+            'NULL point', ['Derby'], 'ts hourOfDay', ['0', 'null'])
+      brush('#83008: a point with a fraction is brushed as BETWEEN v-0.0001 AND v+0.0001; DB2 compares the ' +
+            'decimals exactly and also selects 2.4999 and 2.5001', ['DB2'], 'dec', ['2.4999', '2.5', '2.5001'])
+      String whole = '#83007 (most likely #83026): a whole-number point of a numeric SQL expression column is ' +
+         'brushed with = and a string value; the PostgreSQL query fails'
+      brush(whole, ['PostgreSQL'], 'dec', ['0', '1', '100'])
+      brush(whole, ['PostgreSQL'], 'rl', ['0', '1', '10000000000'])
+      // named groups G = abc, '' and H = ABC, abd
+      String caseRule = '#78887 / #82382: in memory the members are compared ignoring case (G and H both match ' +
+         'abc and ABC); pushed they follow the database collation'
+      brush("#83009: the empty member of G is pushed as is null, so '' is a blank point outside G that selects " +
+            'the NULL rows', ['MySQL', 'PostgreSQL', 'SQLServer', 'DB2'], 'vs named group', ["''"])
+      brush("#83009: pushed, G leaves out the '' row; " + caseRule, ['MySQL', 'PostgreSQL', 'SQLServer', 'DB2'],
+            'vs named group', ["'G'"])
+      brush(caseRule + "; Derby also ignores the trailing blank of 'abc ', and G holds it pushed (database rule)",
+            ['Derby'], 'vs named group', ["'G'"])
+      brush(caseRule, ['Oracle', 'Informix'], 'vs named group', ["'G'"])
+      brush(caseRule, all, 'vs named group', ["'H'"])
+      brush("database rule: the database ignores trailing blanks, so 'abc ' is not a point of its own pushed " +
+            '(SQL Server, DB2) or selects abc too (Derby)', ['Derby', 'SQLServer', 'DB2'], 'vs named group',
+            ["'abc '"])
 
       // crosstabTotal: keys "xtab:<crosstab>_<db>" (the cells) and "xtotal:<crosstab>_<db>" (the total rows)
       map['xtab:average, no totals_DB2'] = 'database rule: DB2 returns the average of an integer column ' +
@@ -219,15 +238,27 @@ class VSSelPair_Spec extends Specification {
           ['xyear:year average, totals'])
       map['xyear:year average, no totals_DB2'] = map['xtab:average, no totals_DB2']
 
-      // selNumbers: keys "num:<column> <item>_<db>", "numcol:<column>_<db>" for every item of the column
-      put('#83026: an = condition on a numeric SQL expression column is bound as a string through the runtime ' +
-          'mirror; the PostgreSQL query fails', ['PostgreSQL'], ['numcol:int', 'numcol:dec', 'numcol:rl', 'numcol:big'])
-      put('#83028: the column is float, MySQL returns doubles; the selected value converted to float is not in the ' +
-          'list and the selection is dropped (all rows)', ['MySQL'], ['numcol:rl'])
-      map['num:big 9007199254740992_MySQL'] = '#83026: the value is bound as a string, MySQL compares it as a ' +
-         'double and also selects 2^53+1'
-      put('#83027: Oracle NUMBER(19) above 2^53: the list shows 2^53 and 2^53+1 as one item, pushed and in memory ' +
-          'keep different ones', ['Oracle'], ['num:big 9007199254740992', 'num:big 9007199254740993'])
+      // selNumbers: keys "num:<column> <item>_<db>", one per item that differs
+      def num = { String reason, String db, String col, List<String> items ->
+         items.each { map['num:' + col + ' ' + it + '_' + db] = reason }
+      }
+      String text = '#83026: an = condition on a numeric SQL expression column is bound as a string through the ' +
+         'runtime mirror; the PostgreSQL query fails'
+      num(text, 'PostgreSQL', 'int', ['-1', '-2147483647', '-5', '0', '1', '100', '2147483647', '7', '99'])
+      num(text, 'PostgreSQL', 'dec', ['-0.0001', '-2.5', '0', '0.1', '1', '100', '12345678.9999', '2.4999', '2.5',
+                                      '2.5001'])
+      num(text, 'PostgreSQL', 'rl', ['-0.1', '0', '0.1', '0.15', '0.3333333', '0.5', '1', '100.25', '10000000000',
+                                     '2.718'])
+      num(text, 'PostgreSQL', 'big', ['-1', '-9007199254740993', '0', '1', '9007199254740991', '9007199254740992',
+                                      '9007199254740993', '9007199254740994', '9007199254740995',
+                                      '9223372036854775807'])
+      num('#83028: the column is float, MySQL returns doubles; the selected value converted to float is not in ' +
+          'the list and the selection is dropped (all rows)', 'MySQL', 'rl',
+          ['-0.1', '0.1', '0.15', '0.3333333', '2.718'])
+      num('#83026: the value is bound as a string, MySQL compares it as a double and also selects 2^53+1', 'MySQL',
+          'big', ['9007199254740992'])
+      num('#83027: Oracle NUMBER(19) above 2^53: the list shows 2^53 and 2^53+1 as one item, pushed and in ' +
+          'memory keep different ones', 'Oracle', 'big', ['9007199254740992', '9007199254740993'])
 
       // nullMeasures: keys "nullm:<component>_<db>"
       map['nullm:chart_Derby'] = 'database rule: Derby returns the average of a DECIMAL(12,4) with scale 4, ' +
@@ -1038,7 +1069,6 @@ class VSSelPair_Spec extends Specification {
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
-      Set<String> usedGroups = []
 
       BRUSH_CHARTS.eachWithIndex { e, n ->
          String chart = e.key
@@ -1071,8 +1101,6 @@ class VSSelPair_Spec extends Specification {
             .getFullName()
          lines << chart + ' points P: ' + points.P.join(', ')
          lines << chart + ' points M: ' + points.M.join(', ')
-         String group = 'brush:' + chart + '_' + db
-
          (points.P + points.M).unique().each { String point ->
             Closure<String> selected = { String t ->
                points[t].contains(point) ? measure + '^INDEX:' + points[t].indexOf(point) : null
@@ -1101,8 +1129,7 @@ class VSSelPair_Spec extends Specification {
             }
 
             lines << judge(String.format('brush   %-22s %-18s %-6s', chart, point, plan(box, 'V_MP_TP')),
-                           'brush:' + chart + ' ' + point + '_' + db, a, b, spec[3][point], problems, group,
-                           usedGroups)
+                           'brush:' + chart + ' ' + point + '_' + db, a, b, spec[3][point], problems)
 
             // Show Details of the point
             vt.initVS(null)
@@ -1126,11 +1153,7 @@ class VSSelPair_Spec extends Specification {
             }
             lines << judge(String.format('details %-22s %-18s %-6s', chart, point, ''),
                            'details:' + chart + ' ' + point + '_' + db, details[0], details[1], spec[3][point],
-                           problems, group, usedGroups)
-         }
-
-         if(ALLOWED[group] != null && !usedGroups.contains(group)) {
-            problems << group + ': allowed to differ (' + ALLOWED[group] + '), but every point gives its rows'
+                           problems)
          }
       }
 
@@ -1428,10 +1451,10 @@ class VSSelPair_Spec extends Specification {
     */
    private static String crosstabPath(ViewsheetSandbox box, String name) {
       AssetQuerySandbox aq = box.getAssetQuerySandbox()
-      // AbstractCrosstabVSAQuery.getTableAssembly(analysis, post, sources, snapshot) is private and overloaded
-      Method method = AbstractCrosstabVSAQuery.getDeclaredMethods().find {
-         it.name == 'getTableAssembly' && it.parameterCount == 4
-      }
+      // AbstractCrosstabVSAQuery.getTableAssembly(analysis, post, sources, snapshot) is private and overloaded;
+      // sources is the protected record CubeVSAQuery.BaseTableSources
+      Method method = AbstractCrosstabVSAQuery.getDeclaredMethod('getTableAssembly', boolean, boolean,
+         Class.forName(CubeVSAQuery.getName() + '$BaseTableSources'), VSCrosstabInfo)
       method.setAccessible(true)
       TableAssembly table = (TableAssembly) method.invoke(new CrosstabVSAQuery(box, name, false), false, false,
                                                           null, null)
@@ -1461,7 +1484,6 @@ class VSSelPair_Spec extends Specification {
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
-      Set<String> usedGroups = []
 
       SEL_NUMBERS.each { String col, List spec ->
          String name = 'vsSelNumbers' + col.capitalize() + '_' + db
@@ -1503,13 +1525,7 @@ class VSSelPair_Spec extends Specification {
 
             lines << judge(String.format('%-4s %-22s %-6s', col, key, items.P[key] ? plan(box, 'P') : ''),
                            'num:' + col + ' ' + key + '_' + db, a, b, byValue[key] ? idList(byValue[key]) : null,
-                           problems, 'numcol:' + col + '_' + db, usedGroups)
-         }
-
-         String group = 'numcol:' + col + '_' + db
-
-         if(ALLOWED[group] != null && !usedGroups.contains(group)) {
-            problems << group + ': allowed to differ (' + ALLOWED[group] + '), but every item gives its rows'
+                           problems)
          }
       }
 
@@ -1913,24 +1929,8 @@ class VSSelPair_Spec extends Specification {
    private static String judge(String head, String id, String a, String b, String expected,
                                List<String> problems)
    {
-      return judge(head, id, a, b, expected, problems, null, null)
-   }
-
-   /**
-    * @param group a key of ALLOWED that holds for every differing item of a group (e.g. all the points of a chart),
-    * used when id has no entry of its own; its use is added to usedGroups (the caller checks that a group entry
-    * was used at least once)
-    */
-   private static String judge(String head, String id, String a, String b, String expected,
-                               List<String> problems, String group, Set<String> usedGroups)
-   {
       boolean offExpected = expected != null && (a != expected || b != expected)
       String reason = ALLOWED[id]
-
-      if(reason == null && group != null && (a != b || offExpected) && ALLOWED[group] != null) {
-         reason = ALLOWED[group]
-         usedGroups << group
-      }
       String line = head + ' ' + a
 
       if(a != b) {
