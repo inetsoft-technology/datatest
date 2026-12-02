@@ -633,7 +633,7 @@ class VSSelPair_Spec extends Specification {
                return null
             }
             catch(Exception ex) {
-               return 'error ' + ex.getClass().getSimpleName()
+               return error(ex)
             }
          }
 
@@ -813,7 +813,7 @@ class VSSelPair_Spec extends Specification {
                   return chartRows((DataSet) box.getData('C' + i + t))
                }
                catch(Exception ex) {
-                  return 'error ' + ex.getClass().getSimpleName()
+                  return error(ex)
                }
             }
 
@@ -1052,6 +1052,23 @@ class VSSelPair_Spec extends Specification {
    }
 
    /**
+    * "error &lt;class&gt;" of the root cause of ex; for a generic Exception or RuntimeException, which says nothing by
+    * its class, also its message ("error Exception: Failed to execute query for V_MP_TP"), so that another failure
+    * does not match a baseline
+    */
+   private static String error(Throwable ex) {
+      Throwable root = ex
+
+      while(root.getCause() != null && root.getCause() != root) {
+         root = root.getCause()
+      }
+
+      String text = 'error ' + root.getClass().getSimpleName()
+      return root.getClass() in [Exception, RuntimeException] && root.getMessage() ?
+         text + ': ' + root.getMessage().readLines()[0] : text
+   }
+
+   /**
     * rows() of a table assembly, or "error" when its query fails
     */
    private static String rowsOf(ViewsheetSandbox box, String name) {
@@ -1059,7 +1076,7 @@ class VSSelPair_Spec extends Specification {
          return rows(box.getVSTableLens(name, false))
       }
       catch(Exception ex) {
-         return 'error ' + ex.getClass().getSimpleName()
+         return error(ex)
       }
    }
 
