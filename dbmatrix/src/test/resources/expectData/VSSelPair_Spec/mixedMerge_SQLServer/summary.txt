@@ -1,0 +1,4 @@
+vs abc               sql    (4) 1-4 | memory (3) 1-3 | SQL Server ignores case and trailing blanks in = (database rule)
+e abc                split  (3) 1-3
+both abc             split  (3) 1-3
+both abd             split  (1) 11

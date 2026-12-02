@@ -5,6 +5,6 @@ dec number 2..3                      sql    (4) 1, 2, 8, 9
 dec number -3->0                     sql    (2) 4, 10
 rl number 0..1                       sql    (7) 1-5, 9, 10
 rl number -1->0                      sql    (1) 6
-big number 9007199254740990..9007199254740992 sql    (4) 1-3, 11 | expected (3) 1, 2, 11 | #82645: number slider bounds are doubles; 2^53+1 / 2^53+3 compare as the double next to them (in memory except on Oracle, pushed on MySQL, PostgreSQL, SQL Server)
+big number 9007199254740991..9007199254740992 sql    (3) 1, 2, 11
 big number 9007199254740992->9007199254740994 sql    (3) 1-3
-big number 9007199254740994->9007199254740996 sql    (1) 4 | expected (2) 4, 5 | #82645: number slider bounds are doubles; 2^53+1 / 2^53+3 compare as the double next to them (in memory except on Oracle, pushed on MySQL, PostgreSQL, SQL Server)
+big number 9007199254740994->9007199254740996 sql    (2) 4, 5

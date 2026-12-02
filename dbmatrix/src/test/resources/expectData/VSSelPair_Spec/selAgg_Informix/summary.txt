@@ -1,0 +1,25 @@
+group P: ' abc', 'a%c', 'a_c', 'ABC', 'abc', 'abd', 'null', 'O'Brien', null
+group M: ' abc', 'a%c', 'a_c', 'abc', 'abc ', 'abd', 'null', 'O'Brien', null
+group      ' abc'       memory (1) 1| abc
+group      'a%c'        memory (1) 1|a%c
+group      'a_c'        memory (1) 1|a_c
+group      'ABC'        memory (2) 1|ABC, 3|abc | memory no item | grouped in the database, the groups follow its case and trailing-blank rules; in memory case is ignored and trailing blanks kept (database rule, #82382); on Informix the selection on the grouped rows runs in memory (#82642), where 'ABC' also matches the group abc
+group      'abc'        memory (2) 1|ABC, 3|abc | memory (1) 3|abc | grouped in the database, the groups follow its case and trailing-blank rules; in memory case is ignored and trailing blanks kept (database rule, #82382); on Informix the selection on the grouped rows runs in memory (#82642), where 'ABC' also matches the group abc
+group      'abd'        memory (1) 1|abd
+group      'null'       memory (1) 1|null
+group      'O'Brien'    memory (1) 1|O'Brien
+group      null         memory (2) 14|null, 1|
+group      'abc '              no item | memory (1) 1|abc  | grouped in the database, the groups follow its case and trailing-blank rules; in memory case is ignored and trailing blanks kept (database rule, #82382); on Informix the selection on the grouped rows runs in memory (#82642), where 'ABC' also matches the group abc
+count P: '1', '3', '14'
+count M: '1', '3', '14'
+count      '1'          memory (8) 1|, 1| abc, 1|ABC, 1|O'Brien, 1|a%c, 1|a_c, 1|abd, 1|null | memory (8) 1|, 1| abc, 1|O'Brien, 1|a%c, 1|a_c, 1|abc , 1|abd, 1|null | grouped in the database, the groups follow its case and trailing-blank rules; in memory case is ignored and trailing blanks kept (database rule, #82382); on Informix the selection on the grouped rows runs in memory (#82642), where 'ABC' also matches the group abc
+count      '3'          memory (1) 3|abc
+count      '14'         memory (1) 14|null
+int sum      memory P '208' -> (1) 208, M '208' -> (1) 208
+int average  memory P '23.11111111111111' -> (1) 23.11111111111111, M '23.11111111111111' -> (1) 23.11111111111111
+dec sum      memory P '8.5999' -> (1) 8.5999, M '8.5999' -> (1) 8.5999
+dec average  memory P '0.9555444444444444' -> (1) 0.9555444444444444, M '0.9555444444444444' -> (1) 0.9555444444444444
+rl sum       memory P '4.8013332560658455' -> (1) 4.8013332560658455, M '4.8013332560658455' -> (1) 4.8013332560658455
+rl average   memory P '0.5334814728962051' -> (1) 0.5334814728962051, M '0.5334814728962051' -> (1) 0.5334814728962051
+big sum      memory P '54043195528445957' -> (0) , M '5.404319552844595E16' -> (1) 54043195528445950 | expected the selected value | #82976: the item of an aggregated column is a double; a sum above 2^53 or an average with more digits does not equal the aggregate, so selecting it keeps no row
+big average  memory P '9.007199254740992E15' -> (1) 9007199254740992, M '9.007199254740992E15' -> (1) 9007199254740992
