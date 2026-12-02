@@ -516,8 +516,8 @@ class MVHit_GroupAndAggregates_Spec extends Specification {
       }
    }
 
-   //RangeSlider1 (a time range) is not compared: labelled 01:01 with MV and 1:01 AM without MV,
-   //the same values and range (#82398).
+   // RangeSlider1 (a time range) keeps the time format of the model with MV (1:01 AM), as without
+   // MV, since #82591.
    def 'change from'() {
       given:
       String asset_id = '1^128^__NULL__^hit mv/change from'
@@ -531,7 +531,7 @@ class MVHit_GroupAndAggregates_Spec extends Specification {
       verifyAll {
          mvtest.getMVHitInfo().containsAll('l1|TopMV')
          mvtest.compareData(false)
-         mvtest.compareWithoutMVExcept(['admin_RangeSlider1', 'admin_RangeSlider1_bk1'])
+         mvtest.compareWithoutMV()
       }
    }
 
@@ -591,6 +591,8 @@ class MVHit_GroupAndAggregates_Spec extends Specification {
       }
    }
 
+   // FreehandTable1 bk1: a percent cell of an empty row/column intersection is blank (NULL), with
+   // and without MV, since #82479 (it was 0).
    def 'percent of'() {
       given:
       String asset_id = '1^128^__NULL__^hit mv/percent of'

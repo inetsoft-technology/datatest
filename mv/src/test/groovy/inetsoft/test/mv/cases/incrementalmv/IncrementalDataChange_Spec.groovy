@@ -268,12 +268,14 @@ class IncrementalDataChange_Spec extends Specification {
    }
 
    // mv.preferred.block is the number of rows of an MV block (default 1000000). The MV of 5 rows
-   // is split into blocks of that size, and an update adds its 3 rows to the last block or to a
-   // new one (MVBuilder.getBlockSize); the block counts are those of the current product.
+   // is split into blocks of that size, and an update adds its 3 rows to the last block as far as
+   // it has room (size * 1.25 - its rows, MVBuilder.getBlockSize) and the rest to a new block, so
+   // size 2 goes from 3 to 4 blocks and size 3 from 2 to 3. Before #82485 all the appended rows
+   // went to the last block (3 and 2 blocks).
    // Whatever the blocks, the MV has the rows 1 to 8, the same as a rebuilt MV. The MockCluster of datatest returns the block it
    // is given, so the append of #79869 (rows lost with a non-default value) is checked by the
    // product test LocalFileSystemAppendRecordTest, not here.
-   @Issue('https://issues.inetsoft.com/issues/79869')
+   @Issue(['https://issues.inetsoft.com/issues/79869', 'https://issues.inetsoft.com/issues/82485'])
    def 'mv.preferred.block #size: #created blocks, #updated after 3 rows are appended, the rows of a rebuilt MV'() {
       given:
       previous = MVTest.setProperties(['mv.preferred.block': size])
@@ -308,8 +310,8 @@ class IncrementalDataChange_Spec extends Specification {
       where:
       size | created | updated
       null | 1       | 1
-      '2'  | 3       | 3
-      '3'  | 2       | 2
+      '2'  | 3       | 4
+      '3'  | 2       | 3
       '5'  | 1       | 2
    }
 

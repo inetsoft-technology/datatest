@@ -863,6 +863,8 @@ class MVHit_RankingAndFilters_Spec extends Specification {
       }
    }
 
+   // RangeSlider1 (bk3) is bound to Year(ORDER_DATE): year labels (2017) with and without MV since
+   // #82591.
    @Issue('https://issues.inetsoft.com/issues/60645')
    @Issue('https://issues.inetsoft.com/issues/60746')
    def 'adhoc filter and drill filter'() {

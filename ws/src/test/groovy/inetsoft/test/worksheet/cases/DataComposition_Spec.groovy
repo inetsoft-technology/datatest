@@ -93,6 +93,9 @@ class DataComposition_Spec extends Specification {
       wstest.compareData(null)
    }
 
+   // CM4_1_3 has a negated < condition against the correlated sub query sub_2. Since #82411 a
+   // comparison with a sub query has ANY semantics: an empty sub query gives false, so NOT gives
+   // true and the rows of customer 10 (empty sub_2) are kept (23 -> 40 rows).
    def 'merge CM4' () {
       caseName =  specificationContext.currentIteration.name
       def paras = new HashMap<String, Object>()
@@ -112,6 +115,8 @@ class DataComposition_Spec extends Specification {
       wstest.compareData(null)
    }
 
+   // CM5_2: the same ANY semantics of #82411 keep the row 1, NJ, 2, 1, whose correlated sub
+   // query is empty (56 -> 57 rows).
    def 'merge CM5' () {
       caseName =  specificationContext.currentIteration.name
       wstest = new WorksheetTest(caseName)

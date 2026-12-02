@@ -710,11 +710,8 @@ class AssociationMV_Spec extends Specification {
       }
    }
 
-   //No compareWithoutMV: the range slider labels are formatted differently with and without MV
-   //(e.g. 1000 / 1,000, 01:01 / 1:01 AM, 2002 Jan / 2002).
-   // The range sliders RangeSlider2 and RangeSlider3 (bk_select, adhoc filters on numbers) are
-   // labelled without the number format with MV (1000, 5100) and with it without MV (1,000,
-   // 5,100), so they are not compared (#82398); the values and the selected range are the same.
+   // The range sliders RangeSlider2 and RangeSlider3 (bk_select, adhoc filters on numbers) keep
+   // the number format of the model with MV (1,000, 5,100), as without MV, since #82591.
    def 'TestCase_AdhocFilter'() {
       given:
       String asset_id = '1^128^__NULL__^AssociationMV/TestCase_AdhocFilter'
@@ -729,7 +726,7 @@ class AssociationMV_Spec extends Specification {
          mvtest.getMVDefInfo().containsAll(['ASSOCIATION_OrdersAndReturns|TopMV', 'OrdersAndReturns|TopMV'])
          mvtest.getMVHitInfo().containsAll(['OrdersAndReturns|TopMV', 'ASSOCIATION_OrdersAndReturns|TopMV'])
          mvtest.compareData(false)
-         mvtest.compareWithoutMVExcept(['admin_RangeSlider2_bk_select', 'admin_RangeSlider3_bk_select'])
+         mvtest.compareWithoutMV()
       }
    }
 

@@ -194,6 +194,8 @@ class WSData_Spec extends Specification {
       wstest.compareData(null)
    }
    
+   // derby.txt: the CHAR(10) column is read without its trailing blanks since #82548
+   // (jdbc.char.trim, default true; Oracle is exempt).
    def 'specialChar' () {
       caseName =  specificationContext.currentIteration.name
       wstest = new WorksheetTest(caseName)
