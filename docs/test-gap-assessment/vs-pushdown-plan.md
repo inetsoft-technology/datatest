@@ -86,8 +86,8 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | 数值刻度和边界是 Double | `parseNumber` 返回 `Double`（:720） | **已修复**（#82645，community `aa77dc496d` 复查）：BIGINT 刻度为 long，2^53 以上逐个取值，7 个库两边都对 |
 | 时间戳上界为 `下一单位 - 1ms`，类型是 `java.util.Date` | :1227-1254 | **已确认无问题**（7 个库，日、时、月、年）：下一单位 00:00:00 的行不被选入，SQL Server DATETIME 不进位 |
 | DATE 列的上界被转成 `java.sql.Date` | `RangeCondition.getFixedDateValues` | **已修复**（#82643）：上界包含时改为下一天的半开区间，Oracle DATE 当天带时分秒的行两边都选入 |
-| 组合 slider 第一列为 `''` 的刻度 | `TimeSliderVSAQuery` 拼值时 `vstr` 为空就不加 `::` | **已确认**（#82974）：刻度值是 `6` 而不是 `::6`，以它为端点的区间抛 `IllegalArgumentException`，选择不生效；Oracle 以外 6 个库，下推和内存都一样 |
-| 组合 slider 的字符串区间 | 刻度按 Java 忽略大小写排序，条件是字典序 `>`、`<` | **已确认**（#82975）：内存按显示的刻度选；下推按数据库排序规则比较，Oracle、Derby、DB2 选出区间外的行或一行都没有，PostgreSQL、MySQL 部分区间不对；SQL Server 一致 |
+| 组合 slider 第一列为 `''` 的刻度 | `TimeSliderVSAQuery` 拼值时 `vstr` 为空就不加 `::` | **部分修复**（#82974，community `7de2cc5c2c` 复查）：刻度保留了分隔符，不再报错；但区间把 `''` 当成 NULL：最后一个 NULL 刻度到 `''` 一行也选不出，`''` 到 ` abc` 多出 NULL 行。Oracle 以外 6 个库，下推和内存都一样 |
+| 组合 slider 的字符串区间 | 刻度按 Java 忽略大小写排序，条件是字典序 `>`、`<` | **已修复**（#82975，`7de2cc5c2c` 复查）：字符串区间改在内存执行，7 个库两边都与刻度一致 |
 | 刻度数有上限 | 约 1500 个 | 数据跨 22 年时一个日刻度是 6 天，选不到单独一天；与下推无关 |
 | viewer 不允许起止在同一刻度 | `vs-range-slider.component.ts` | 上界包含时最少选两个单位；用例按此取区间 |
 | 刻度四舍五入 | :1215-1311 | 推测：边界落在两个刻度之间时，两边边界相同，结果一致；需要关注的是边界值本身 |
@@ -129,7 +129,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | 风险 | 依据 | 下推与内存 |
 |---|---|---|
 | WeekOfYear | Oracle `to_char(..,'WW')`、MySQL `week()+1`、SQL Server `datepart(week)` | **已确认**（图表）：Oracle、MySQL、PostgreSQL、SQL Server、DB2 下推与内存不同（#82200，未修）；Derby 在内存 |
-| NULL 日期分到哪一组 | Derby `hour_part` 遇到 NULL 返回 0（sqlhelper.xml:436） | **已确认**（#82978）：Derby 按 HourOfDay 下推时 NULL 行算进 0 点组，没有 NULL 组；其他级别、其他库 NULL 组两边一致 |
+| NULL 日期分到哪一组 | Derby `hour_part` 遇到 NULL 返回 0（sqlhelper.xml:436） | **已修复**（#82978，`7de2cc5c2c` 复查）：Derby 按 HourOfDay 下推时 NULL 行归入 NULL 组；7 个库各级别 NULL 组两边一致 |
 | 整数列求平均 | DB2 下推得到整数 | **已确认**：DB2 上整数列（PRODUCT_ID）的平均取整，数据库规则（同 #76921，已拒绝）；其他库下推保留 4 到 16 位小数；Derby 整数列求平均不下推 |
 | INT 求和溢出 | | **已确认无问题**：和超过 2^31 时 7 个库两边都正确 |
 | 其他日期级别 | | **已确认无问题**：年、季、月、周、日、时，季度、月份、月内第几天、星期几，TIMESTAMP 和 DATE（Oracle 带时分秒）两边都与期望一致 |
@@ -151,11 +151,11 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | 风险 | 下推与内存 |
 |---|---|
 | exclude 空值点得到 NOT NULL | SQL `IS NOT NULL` 保留 `''` 行，内存去掉 |
-| brush 按周或按小时分组的点 | **已确认**（`brush`）：brush 条件用同一个日期函数下推。WeekOfYear 的点和选中的行在 Oracle、MySQL、PostgreSQL、SQL Server、DB2 上与内存不同（#82200）；Derby 上 brush 0 点选中 NULL 行（#82978）；月份点 7 个库一致 |
+| brush 按周或按小时分组的点 | **已确认**（`brush`）：brush 条件用同一个日期函数下推。WeekOfYear 的点和选中的行在 Oracle、MySQL、PostgreSQL、SQL Server、DB2 上与内存不同（#82200）；Derby HourOfDay 的 NULL 点已一致（#82978 已修复）；月份点 7 个库一致 |
 | brush 小数点用 ±0.0001 | **已确认**（#83008）：误差是 float 的 0.0001，DB2 精确比较，brush 2.5 时把 2.4999、2.5001 也选中；其他库和内存碰巧不选 |
 | brush 整数值点 | **已确认**（#83007）：DECIMAL、REAL 列上 0、1、100 等点用 `=` 和字符串值下推，PostgreSQL 查询失败；其他库正确 |
 | 未展开的 Others | **已确认无问题**：brush Others 点选中被归入 Others 的行，7 个库两边一致 |
-| named group 的空值成员 | **已确认**（#83009）：成员 `''` 下推成 `is null`，`''` 行成为组外的空白点，brush 它选中 NULL 行；brush 组时漏掉 `''` 行（Oracle 除外）；成员的大小写、尾部空格按库规则（#78887、#82382） |
+| named group 的空值成员 | **已修复**（#83009，`7de2cc5c2c` 复查）：成员 `''` 下推正确，`''` 行在组内；剩下的差异是成员的大小写、尾部空格按库规则（#78887、#82382） |
 | named group 的 null 项（`VSAQuery:902`） | 未复现：单点 brush 和 show details 生成的组条件是 OR 连接的等值（`SNamedGroupInfo.getGroupCondition`），不经过 one of 分支；推测多点选择时会走到 |
 | show details | **已确认**：每个点的明细与 brush 选中的行相同（上面几条同样出现） |
 
@@ -270,10 +270,10 @@ vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetRe
 | 问题类型 | 已确认 | 无问题 | 未测 |
 |---|---|---|---|
 | 界面取值转成条件值时的类型（double、字符串）；PostgreSQL 对类型最严，要必测 | 数值 slider（#82645，已修）；聚合列上的选择列表（#82976）；数值 SQL 表达式列上的选择（#83026）；列类型 float、值为 double 时选择被丢掉（#83028）；brush 整数值点（#83007）；brush 小数点 ±0.0001（#83008） | 日期 slider、日历的边界；物理数值列上的选择 | 数值列上的 selection tree；输入组件给变量（vsInputVar）；日期比较（vsDateCompare）；表格列过滤 |
-| `''` 与 NULL | 选择列表、selection tree 的空白项（#82640，已修）；named group 的空值成员（#83009）；组合 slider 第一列为 `''` 的刻度（#82974）；内存 is null 匹配 `''`（#82547，ws） | 图表、交叉表的 NULL 组 | exclude 空值点（vsExclude）；交叉表的 named group；单列字符串 slider；Selection Container |
-| 排序规则（大小写、尾部空格、标点） | 组合 slider 的字符串区间（#82975）；选择列表的 DISTINCT、分组（数据库规则，#82382） | 日期、数值的区间 | 单列字符串 slider；按值排序加 Top N |
-| 日期函数下推 | WeekOfYear（#82200）；Derby HourOfDay 的 NULL（#82978）；交叉表聚合不下推时日期级别失效（#83022） | 年、季、月、周、日、时等其他级别，图表和 brush | 交叉表的其他日期级别、列方向的日期维度 |
-| 大数与精度 | BIGINT 求和超过 2^53 的选中（#82976）；Oracle NUMBER(19) 超过 2^53 的列表项合并（#83027）；MySQL、PostgreSQL 上 BIGINT 平均读错（#82977，ws 层） | INT 求和超过 2^31 | 小数位多的 DECIMAL 在图表、交叉表上的显示和总计 |
+| `''` 与 NULL | 选择列表、selection tree 的空白项（#82640，已修）；named group 的空值成员（#83009，已修）；组合 slider 第一列为 `''` 的刻度（#82974，部分修复）；内存 is null 匹配 `''`（#82547，ws） | 图表、交叉表的 NULL 组 | exclude 空值点（vsExclude）；交叉表的 named group；单列字符串 slider；Selection Container |
+| 排序规则（大小写、尾部空格、标点） | 组合 slider 的字符串区间（#82975，已修）；选择列表的 DISTINCT、分组（数据库规则，#82382） | 日期、数值的区间 | 单列字符串 slider；按值排序加 Top N |
+| 日期函数下推 | WeekOfYear（#82200）；Derby HourOfDay 的 NULL（#82978，已修）；交叉表聚合不下推时日期级别失效（#83022） | 年、季、月、周、日、时等其他级别，图表和 brush | 交叉表的其他日期级别、列方向的日期维度 |
+| 大数与精度 | BIGINT 求和超过 2^53 的选中（#82976）；Oracle NUMBER(19) 超过 2^53 的列表项合并（#83027）；MySQL、PostgreSQL 上 BIGINT 平均读错（#82977，ws 层，已修） | INT 求和超过 2^31 | 小数位多的 DECIMAL 在图表、交叉表上的显示和总计 |
 | 聚合遇到 NULL 度量 | | 计数、去重计数、和、平均、最小、最大，全为 NULL 的组，总计（`nullMeasures`） | Median、Mode、百分位等其他公式；NULL 在维度和度量上同时出现 |
 
 ## 6. 待确认

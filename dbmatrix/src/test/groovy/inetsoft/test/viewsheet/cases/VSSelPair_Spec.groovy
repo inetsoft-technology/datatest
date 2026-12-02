@@ -131,6 +131,12 @@ class VSSelPair_Spec extends Specification {
     */
    static final Map<String, String> ALLOWED = allowed()
 
+   /**
+    * the ALLOWED keys looked up by judge() and selectOnly(); an entry of a case that is never looked up (its point or
+    * item is gone) is reported by unjudged()
+    */
+   static final Set<String> JUDGED = Collections.synchronizedSet(new HashSet<String>())
+
    private static Map<String, String> allowed() {
       Map<String, String> map = [:]
       def allow = { String reason, List<String> dbs, List<String> items ->
@@ -172,26 +178,17 @@ class VSSelPair_Spec extends Specification {
       put('#82976: on PostgreSQL the pushed query of a selection on an aggregated number column fails (only the ' +
           'REAL sum, a Float item, works)', ['PostgreSQL'], ['int sum', 'int average', 'dec sum', 'dec average',
                                                           'rl average', 'big average'])
-      map['big average_MySQL'] += '; the pushed average itself is read wrongly (#82977)'
 
-      // compositeSlider: keys "composite <first>..<last>_<db>"
-      put("#82974: the tick of a row whose first value is '' loses its separator, so a range ending on it " +
-          'fails (IllegalArgumentException)', all - 'Oracle', ['composite 25..6', 'composite 6..5'])
-      String order = '#82975: the ticks are ordered ignoring case, the pushed range compares with the database ' +
-         'collation'
-      put(order, ['Oracle', 'Derby', 'DB2'], [5, 1, 2, 3, 11, 10].collect { 'composite ' + it + '..' +
-         [5: 8, 1: 3, 2: 4, 3: 11, 11: 9, 10: 10][it] })
-      put(order, ['Oracle'], ['composite 12..9'])
-      put(order, ['PostgreSQL'], ['composite 5..8', 'composite 1..3', 'composite 2..4', 'composite 3..11',
-                                  'composite 11..9'])
-      put(order, ['MySQL'], ['composite 5..8'])
+      // compositeSlider: keys "composite <first>..<last>_<db>" (#82975, ranges by the database collation, fixed:
+      // the range runs in memory)
+      put("#82974: the tick of a '' row keeps its separator now, but the range treats '' as NULL: the last NULL " +
+          "tick .. '' selects nothing, '' .. ' abc' also selects the NULL rows", all - 'Oracle',
+          ['composite 25..6', 'composite 6..5'])
 
       // chartDate: keys "chart:<chart>_<db>"
       put('#82200: Week of Year pushed is the database\'s own week function (Oracle WW, PostgreSQL ISO week, ' +
           'MySQL week()+1, SQL Server / DB2 week 53 at the end of December), in memory Sunday-based weeks',
           ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'], ['chart:ts weekOfYear'])
-      put('#82978: Derby hour_part maps a NULL date to 0, so pushed the NULL rows are counted in hour 0',
-          ['Derby'], ['chart:ts hourOfDay'])
       put('database rule: DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in #76921, ' +
           'rejected); in memory the average is a double (ranked charts are computed in memory on DB2)', ['DB2'],
           ['year', 'quarter', 'month', 'week', 'day', 'hour', 'quarterOfYear', 'monthOfYear', 'weekOfYear',
@@ -207,24 +204,18 @@ class VSSelPair_Spec extends Specification {
       brush(weeks, ['MySQL', 'SQLServer', 'DB2'], 'ts weekOfYear', ['1', '53'])
       brush(weeks, ['Oracle'], 'ts weekOfYear', ['1', '9', '10', '53'])
       brush(weeks, ['PostgreSQL'], 'ts weekOfYear', ['1', '52', '53'])
-      brush('#82978: Derby hour_part maps a NULL date to 0: pushed, hour 0 holds the NULL rows and there is no ' +
-            'NULL point', ['Derby'], 'ts hourOfDay', ['0', 'null'])
       brush('#83008: a point with a fraction is brushed as BETWEEN v-0.0001 AND v+0.0001; DB2 compares the ' +
             'decimals exactly and also selects 2.4999 and 2.5001', ['DB2'], 'dec', ['2.4999', '2.5', '2.5001'])
       String whole = '#83007 (most likely #83026): a whole-number point of a numeric SQL expression column is ' +
          'brushed with = and a string value; the PostgreSQL query fails'
       brush(whole, ['PostgreSQL'], 'dec', ['0', '1', '100'])
       brush(whole, ['PostgreSQL'], 'rl', ['0', '1', '10000000000'])
-      // named groups G = abc, '' and H = ABC, abd
+      // named groups G = abc, '' and H = ABC, abd (#83009, the empty member pushed as is null, fixed)
       String caseRule = '#78887 / #82382: in memory the members are compared ignoring case (G and H both match ' +
          'abc and ABC); pushed they follow the database collation'
-      brush("#83009: the empty member of G is pushed as is null, so '' is a blank point outside G that selects " +
-            'the NULL rows', ['MySQL', 'PostgreSQL', 'SQLServer', 'DB2'], 'vs named group', ["''"])
-      brush("#83009: pushed, G leaves out the '' row; " + caseRule, ['MySQL', 'PostgreSQL', 'SQLServer', 'DB2'],
-            'vs named group', ["'G'"])
-      brush(caseRule + "; Derby also ignores the trailing blank of 'abc ', and G holds it pushed (database rule)",
-            ['Derby'], 'vs named group', ["'G'"])
-      brush(caseRule, ['Oracle', 'Informix'], 'vs named group', ["'G'"])
+      String trailing = "the database ignores trailing blanks (database rule), so 'abc ' is a member of G pushed"
+      brush(caseRule, ['Oracle', 'MySQL', 'PostgreSQL', 'Informix'], 'vs named group', ["'G'"])
+      brush(caseRule + '; ' + trailing, ['Derby', 'SQLServer', 'DB2'], 'vs named group', ["'G'"])
       brush(caseRule, all, 'vs named group', ["'H'"])
       brush("database rule: the database ignores trailing blanks, so 'abc ' is not a point of its own pushed " +
             '(SQL Server, DB2) or selects abc too (Derby)', ['Derby', 'SQLServer', 'DB2'], 'vs named group',
@@ -635,6 +626,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['group:', 'count:', 'int ', 'dec ', 'rl ', 'big '], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -733,6 +725,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['composite '], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -819,6 +812,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['mixed:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -912,6 +906,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['chart:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -1160,6 +1155,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['brush:', 'details:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -1380,6 +1376,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['xtab:', 'xtotal:', 'xyear:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -1532,6 +1529,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['num:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -1672,6 +1670,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['nullm:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -1813,6 +1812,7 @@ class VSSelPair_Spec extends Specification {
 
       String id = kind + '_' + db
       String reason = ALLOWED[id]
+      JUDGED << id
       String line = String.format('%-12s %-6s', kind, path) + ' P ' + pItems.keySet()[0] + ' -> ' + got[0] +
          ', M ' + mItems.keySet()[0] + ' -> ' + got[1]
       boolean off = got != want
@@ -1931,6 +1931,7 @@ class VSSelPair_Spec extends Specification {
    {
       boolean offExpected = expected != null && (a != expected || b != expected)
       String reason = ALLOWED[id]
+      JUDGED << id
       String line = head + ' ' + a
 
       if(a != b) {
@@ -1953,6 +1954,16 @@ class VSSelPair_Spec extends Specification {
       }
 
       return line
+   }
+
+   /**
+    * Report each ALLOWED entry of db whose key starts with one of prefixes (the keys of one case) and that judge()
+    * or selectOnly() never looked up: its point or item is no longer there, so the entry is outdated.
+    */
+   private static void unjudged(String db, List<String> prefixes, List<String> problems) {
+      ALLOWED.keySet().findAll { key ->
+         key.endsWith('_' + db) && prefixes.any { key.startsWith(it) } && !JUDGED.contains(key)
+      }.sort().each { problems << it + ': allowed (' + ALLOWED[it] + '), but this point or item is not checked' }
    }
 
    /**
