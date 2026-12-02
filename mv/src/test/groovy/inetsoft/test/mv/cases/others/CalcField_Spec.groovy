@@ -168,7 +168,8 @@ class CalcField_Spec extends Specification {
 
    // RangeSlider1 is bound to CalcField1 = field['Year(orderdate)'], a Year date range column: the
    // labels use its year format (2001, not 2001 Jan) since #82591, as #82320 asks. The default
-   // state with MV still shows 2001 Jan (#83056), so admin_RangeSlider1 is not compared without MV.
+   // state with MV still shows 2001 Jan (#83056), so admin_RangeSlider1 is not compared without MV;
+   // its golden holds that MV value: when #83056 is fixed, update the golden and compare it again.
    @Issue('https://issues.inetsoft.com/issues/83056')
    def 'Public_RangeSlider'() {
       given:
