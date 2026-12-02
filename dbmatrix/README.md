@@ -154,7 +154,7 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | #82978 Derby `hour_part` 把 NULL 日期当成 0 点 | chartDate ts hourOfDay（Derby） |
 | 数据库规则：DB2 上整数列的平均取整（同 #76921，已拒绝） | chartDate 不带排名的图表（DB2） |
 
-#82639、#82640、#82643、#82645 已在 community `aa77dc496d` 修复，对应条目已删除。
+基线和上表对应 stylebi main community `aa77dc496d`（2026-12-02 构建）。#82639、#82640、#82643、#82645 在这个构建上已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
 
 Informix 不支持 max rows，viewsheet 运行时在绑定表上加的镜像表不合并（`MirrorQuery.isSourceMergeable`），P 也在内存计算，summary 里 P 显示 memory（#82642，待开发答复）。
 

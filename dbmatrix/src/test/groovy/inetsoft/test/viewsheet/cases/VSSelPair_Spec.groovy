@@ -2,18 +2,11 @@ package inetsoft.test.viewsheet.cases
 
 import inetsoft.graph.data.DataSet
 import inetsoft.report.TableLens
-import inetsoft.report.composition.execution.ChartVSAQuery
-import inetsoft.uql.XConstants
-import inetsoft.uql.viewsheet.ChartVSAssembly
-import inetsoft.uql.viewsheet.graph.VSChartAggregateRef
-import inetsoft.uql.viewsheet.graph.VSChartDimensionRef
-import inetsoft.uql.viewsheet.graph.VSChartInfo
-import java.math.RoundingMode
-import java.text.SimpleDateFormat
 import inetsoft.report.composition.ChangedAssemblyList
 import inetsoft.report.composition.RuntimeViewsheet
 import inetsoft.report.composition.execution.AssetQuery
 import inetsoft.report.composition.execution.AssetQuerySandbox
+import inetsoft.report.composition.execution.ChartVSAQuery
 import inetsoft.report.composition.execution.ViewsheetSandbox
 import inetsoft.test.ConfigurationContextInitializer
 import inetsoft.test.IntegrationTestConfiguration
@@ -28,43 +21,51 @@ import inetsoft.uql.ConditionItem
 import inetsoft.uql.ConditionList
 import inetsoft.uql.JunctionOperator
 import inetsoft.uql.XCondition
-import inetsoft.uql.asset.ColumnRef
-import inetsoft.uql.erm.AttributeRef
-import inetsoft.uql.erm.ExpressionRef
-import inetsoft.uql.schema.XSchema
-import inetsoft.uql.viewsheet.CalculateRef
-import inetsoft.uql.viewsheet.CompositeTimeInfo
-import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo
+import inetsoft.uql.XConstants
 import inetsoft.uql.asset.AggregateFormula
 import inetsoft.uql.asset.AggregateInfo
 import inetsoft.uql.asset.AggregateRef
 import inetsoft.uql.asset.AssetCondition
-import inetsoft.uql.asset.GroupRef
-import inetsoft.util.Tool
 import inetsoft.uql.asset.AssetContent
 import inetsoft.uql.asset.AssetEntry
+import inetsoft.uql.asset.ColumnRef
+import inetsoft.uql.asset.GroupRef
 import inetsoft.uql.asset.MirrorTableAssembly
 import inetsoft.uql.asset.SourceInfo
 import inetsoft.uql.asset.TableAssembly
 import inetsoft.uql.asset.Worksheet
 import inetsoft.uql.asset.internal.AssetUtil
+import inetsoft.uql.erm.AttributeRef
 import inetsoft.uql.erm.DataRef
+import inetsoft.uql.erm.ExpressionRef
+import inetsoft.uql.schema.XSchema
 import inetsoft.uql.viewsheet.AssociatedSelectionVSAssembly
+import inetsoft.uql.viewsheet.CalculateRef
 import inetsoft.uql.viewsheet.CalendarVSAssembly
-import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo
+import inetsoft.uql.viewsheet.ChartVSAssembly
+import inetsoft.uql.viewsheet.CompositeTimeInfo
 import inetsoft.uql.viewsheet.SelectionListVSAssembly
 import inetsoft.uql.viewsheet.SelectionTreeVSAssembly
 import inetsoft.uql.viewsheet.SelectionValue
 import inetsoft.uql.viewsheet.SingleTimeInfo
+import inetsoft.uql.viewsheet.TableVSAssembly
 import inetsoft.uql.viewsheet.TimeInfo
 import inetsoft.uql.viewsheet.TimeSliderVSAssembly
-import inetsoft.uql.viewsheet.TableVSAssembly
 import inetsoft.uql.viewsheet.Viewsheet
+import inetsoft.uql.viewsheet.graph.VSChartAggregateRef
+import inetsoft.uql.viewsheet.graph.VSChartDimensionRef
+import inetsoft.uql.viewsheet.graph.VSChartInfo
+import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo
+import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.VSUtil
+import inetsoft.util.Tool
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent
 import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
 import org.springframework.test.context.ContextConfiguration
 import spock.lang.Specification
+
+import java.math.RoundingMode
+import java.text.SimpleDateFormat
 
 /**
  * Viewsheet selections, pushed / in-memory pairs (docs/test-gap-assessment/vs-pushdown-plan.md, section 5).
@@ -199,7 +200,7 @@ class VSSelPair_Spec extends Specification {
       String name = 'vsSelNull_' + db
       ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'selNull_' + db)
       vt.ensurePrincipal()
-      build(vt, 'pairStrings1_' + db, 'vsEq_' + db, name) { Viewsheet vs, String t, DataRef c ->
+      build(vt, 'pairStrings1_' + db, 'vsEq_' + db, name) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
          addListAndTree(vs, t, c)
       }
       List<String> lines = []
@@ -376,7 +377,7 @@ class VSSelPair_Spec extends Specification {
          String name = 'vsRange' + key.capitalize() + '_' + db
          vt.asset_id = '1^128^__NULL__^' + name
          build(vt, RANGE_SHEETS[col] + db, col + 'Eq_' + db, name, ranges[0][6]) {
-            Viewsheet vs, String t, DataRef c ->
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
             TimeSliderVSAssembly slider = new TimeSliderVSAssembly(vs, 'RS' + t)
             slider.setTableName(t)
             SingleTimeInfo info = new SingleTimeInfo()
@@ -447,7 +448,7 @@ class VSSelPair_Spec extends Specification {
          vt.asset_id = '1^128^__NULL__^' + name
          // a single calendar (CS) and a double calendar in range mode (CD) on each side; an empty calendar adds
          // no condition, and each selection starts from a newly opened viewsheet
-         build(vt, 'pairDates1_' + db, col + 'Eq_' + db, name) { Viewsheet vs, String t, DataRef c ->
+         build(vt, 'pairDates1_' + db, col + 'Eq_' + db, name) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
             ['CS', 'CD'].each { kind ->
                CalendarVSAssembly cal = new CalendarVSAssembly(vs, kind + t)
                cal.setTableName(t)
@@ -632,7 +633,7 @@ class VSSelPair_Spec extends Specification {
                return null
             }
             catch(Exception ex) {
-               return 'error ' + ex.getClass().getSimpleName() + ': ' + ex.getMessage()
+               return 'error ' + ex.getClass().getSimpleName()
             }
          }
 
@@ -681,7 +682,7 @@ class VSSelPair_Spec extends Specification {
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
-      build(vt, 'pairStrings1_' + db, 'vsEq_' + db, name) { Viewsheet vs, String t, DataRef c ->
+      build(vt, 'pairStrings1_' + db, 'vsEq_' + db, name) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
          CalculateRef calc = new CalculateRef(true)
          ExpressionRef expr = new ExpressionRef(null, 'E')
          expr.setExpression("field['VS']")
@@ -788,6 +789,9 @@ class VSSelPair_Spec extends Specification {
    def 'chartDate_#db' () {
       ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsChartDateTs_' + db, 'chartDate_' + db)
       vt.ensurePrincipal()
+      // the expected week of year, week and day of week of CHARTS count from Sunday
+      assert Tool.getFirstDayOfWeek() == Calendar.SUNDAY: 'CHARTS expects weeks that start on Sunday (week.start ' +
+         'unset), the first day of week is ' + Tool.getFirstDayOfWeek()
       List<String> lines = []
       List<String> problems = []
 
@@ -809,7 +813,7 @@ class VSSelPair_Spec extends Specification {
                   return chartRows((DataSet) box.getData('C' + i + t))
                }
                catch(Exception ex) {
-                  return 'error ' + ex.getMessage()
+                  return 'error ' + ex.getClass().getSimpleName()
                }
             }
 
@@ -1055,7 +1059,7 @@ class VSSelPair_Spec extends Specification {
          return rows(box.getVSTableLens(name, false))
       }
       catch(Exception ex) {
-         return 'error ' + ex.getMessage()
+         return 'error ' + ex.getClass().getSimpleName()
       }
    }
 
@@ -1163,8 +1167,7 @@ class VSSelPair_Spec extends Specification {
 
    /**
     * @param shape when not null, called with P and with M (after M is made) to change them, e.g. to aggregate
-    * @param addSelections called with (vs, table name, second column), or with a fourth parameter, the viewsheet
-    * columns of the table
+    * @param addSelections called with (vs, table name, second column, viewsheet columns of the table)
     */
    private static void build(ViewsheetTest vt, String sheet, String tableName, String name, List<Integer> ids,
                              Closure shape, Closure addSelections)
@@ -1220,13 +1223,8 @@ class VSSelPair_Spec extends Specification {
          tv.setColumnSelection(columns)
          vs.addAssembly(tv)
 
-         if(addSelections.getMaximumNumberOfParameters() == 4) {
-            // an aggregate without groups has one column
-            addSelections(vs, tname, columns.getAttributeCount() > 1 ? columns.getAttribute(1) : null, columns)
-         }
-         else {
-            addSelections(vs, tname, columns.getAttribute(1))
-         }
+         // an aggregate without groups has one column
+         addSelections(vs, tname, columns.getAttributeCount() > 1 ? columns.getAttribute(1) : null, columns)
       }
 
       repository.setSheet(AssetEntry.createAssetEntry('1^128^__NULL__^' + name + ORG), vs, vt.principal, true)
