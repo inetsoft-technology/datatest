@@ -105,9 +105,14 @@ class VPM_Freehand_Spec extends Specification {
       then:
       problems.isEmpty()
       quickRows['admin'].size() == 16 && scriptRows['admin'].size() == 16
-      // only the header row (the columns of RESELLER); no city and no customer id
-      ['guest', 'user0', 'NJ', 'NY'].every {
-         quickRows[it] == ['NULL, false, true'] && scriptRows[it] == ['NULL, false, true']
+      // only the header row (the columns of RESELLER); no city and no customer id.
+      // 'NULL, false, true' is that header row as the export writes it: if the export format of the header
+      // changes, update it here.
+      ['guest', 'user0', 'NJ', 'NY'].each {
+         assert quickRows[it] == ['NULL, false, true'] :
+            it + ': quick path exported ' + quickRows[it] + ', expected only the header row [NULL, false, true]'
+         assert scriptRows[it] == ['NULL, false, true'] :
+            it + ': script path exported ' + scriptRows[it] + ', expected only the header row [NULL, false, true]'
       }
    }
 
