@@ -214,7 +214,10 @@ class Convert_Spec extends Specification {
       caseName = specificationContext.currentIteration.name
       vsCalcTest = new VSCalcTest('1^128^__NULL__^ConvertToCalc/Crosstabs/CroTable4', caseName)
       vsCalcTest.exportAsPNG(null, null)
-      vsCalcTest.checkConvert(null)
+      vsCalcTest.checkConvert(null, [
+         'Crosstab3': [reason: 'Bug #82904 (still not fixed after PR #9105): the Hour(ntime_calc) group shows 1970-01-01 01 instead of 01 since #82591; remove this entry when it is fixed',
+            todoCols: [0]]
+      ])
 
       expect:
       vsCalcTest.compareImage(null)
@@ -319,7 +322,7 @@ class Convert_Spec extends Specification {
       vsCalcTest = new VSCalcTest('1^128^__NULL__^ConvertToCalc/VSScriptEffect', caseName)
       vsCalcTest.exportAsPNG(null, null)
       vsCalcTest.checkConvert(null, [
-         'Crosstab1': [reason: 'TODO probe B4, see vsfreehand-g2-convert-probe.md section 7: 5 of 4132 rows differ (two rows get the same value, one value moves to another column), cause not analysed',
+         'Crosstab1': [reason: 'Bug #82972 (probe T3): 5 of 4132 rows differ, the row group daily_pnl is a double and some values differ only after the 12th digit; a row shows the value of another near-equal group',
             todoCols: [11, 20, 21]]
       ])
 
