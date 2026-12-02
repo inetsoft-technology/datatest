@@ -4,9 +4,12 @@ import inetsoft.graph.data.DataSet
 import inetsoft.report.TableLens
 import inetsoft.report.composition.ChangedAssemblyList
 import inetsoft.report.composition.RuntimeViewsheet
+import inetsoft.report.composition.execution.AbstractCrosstabVSAQuery
 import inetsoft.report.composition.execution.AssetQuery
 import inetsoft.report.composition.execution.AssetQuerySandbox
 import inetsoft.report.composition.execution.ChartVSAQuery
+import inetsoft.report.composition.execution.CrosstabVSAQuery
+import inetsoft.report.composition.execution.CubeVSAQuery
 import inetsoft.report.composition.execution.ViewsheetSandbox
 import inetsoft.test.ConfigurationContextInitializer
 import inetsoft.test.IntegrationTestConfiguration
@@ -31,6 +34,8 @@ import inetsoft.uql.asset.AssetEntry
 import inetsoft.uql.asset.ColumnRef
 import inetsoft.uql.asset.GroupRef
 import inetsoft.uql.asset.MirrorTableAssembly
+import inetsoft.uql.asset.NamedRangeRef
+import inetsoft.uql.asset.SNamedGroupInfo
 import inetsoft.uql.asset.SourceInfo
 import inetsoft.uql.asset.TableAssembly
 import inetsoft.uql.asset.Worksheet
@@ -44,6 +49,7 @@ import inetsoft.uql.viewsheet.CalculateRef
 import inetsoft.uql.viewsheet.CalendarVSAssembly
 import inetsoft.uql.viewsheet.ChartVSAssembly
 import inetsoft.uql.viewsheet.CompositeTimeInfo
+import inetsoft.uql.viewsheet.CrosstabVSAssembly
 import inetsoft.uql.viewsheet.SelectionListVSAssembly
 import inetsoft.uql.viewsheet.SelectionTreeVSAssembly
 import inetsoft.uql.viewsheet.SelectionValue
@@ -51,6 +57,9 @@ import inetsoft.uql.viewsheet.SingleTimeInfo
 import inetsoft.uql.viewsheet.TableVSAssembly
 import inetsoft.uql.viewsheet.TimeInfo
 import inetsoft.uql.viewsheet.TimeSliderVSAssembly
+import inetsoft.uql.viewsheet.VSAggregateRef
+import inetsoft.uql.viewsheet.VSCrosstabInfo
+import inetsoft.uql.viewsheet.VSDimensionRef
 import inetsoft.uql.viewsheet.Viewsheet
 import inetsoft.uql.viewsheet.graph.VSChartAggregateRef
 import inetsoft.uql.viewsheet.graph.VSChartDimensionRef
@@ -61,9 +70,12 @@ import inetsoft.uql.viewsheet.internal.VSUtil
 import inetsoft.util.Tool
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent
 import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
+import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent
+import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent
 import org.springframework.test.context.ContextConfiguration
 import spock.lang.Specification
 
+import java.lang.reflect.Method
 import java.math.RoundingMode
 import java.text.SimpleDateFormat
 
@@ -90,7 +102,10 @@ import java.text.SimpleDateFormat
  * WHERE over the GROUP BY subquery): VS grouped and counted, and number columns summed and averaged
  * (AGG_NUMBERS). compositeSlider selects ranges of a composite slider on (VS, PRODUCT_ID) (COMPOSITE_RANGES).
  * mixedMerge selects on VS and on a script calculated field together (MIXED). chartDate compares charts grouped
- * by date levels on the two tables (CHARTS).
+ * by date levels on the two tables (CHARTS). brush brushes every point of a chart and takes its Show Details
+ * (BRUSH_CHARTS). crosstabTotal compares crosstabs with totals, subtotals, Top N and Others (CROSSTABS).
+ * selNumbers selects every item of selection lists on number columns (SEL_NUMBERS). nullMeasures aggregates a
+ * measure with NULLs in charts and crosstabs (NULL_COMPONENTS, NULL_EXPECTED).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
@@ -182,6 +197,72 @@ class VSSelPair_Spec extends Specification {
           ['year', 'quarter', 'month', 'week', 'day', 'hour', 'quarterOfYear', 'monthOfYear', 'weekOfYear',
            'dayOfMonth', 'dayOfWeek', 'hourOfDay'].collect { 'chart:ts ' + it } +
           ['month', 'day', 'dayOfWeek'].collect { 'chart:dt ' + it })
+
+      // brush: keys "brush:<chart> <point>_<db>" and "details:<chart> <point>_<db>", one per point that differs
+      def brush = { String reason, List<String> dbs, String chart, List<String> points ->
+         dbs.each { db -> points.each { pt -> ['brush:', 'details:'].each { map[it + chart + ' ' + pt + '_' + db] = reason } } }
+      }
+      String weeks = "#82200: Week of Year pushed is the database's own week function, so the points and the " +
+         'brushed rows differ from the Sunday-based weeks in memory'
+      brush(weeks, ['MySQL', 'SQLServer', 'DB2'], 'ts weekOfYear', ['1', '53'])
+      brush(weeks, ['Oracle'], 'ts weekOfYear', ['1', '9', '10', '53'])
+      brush(weeks, ['PostgreSQL'], 'ts weekOfYear', ['1', '52', '53'])
+      brush('#82978: Derby hour_part maps a NULL date to 0: pushed, hour 0 holds the NULL rows and there is no ' +
+            'NULL point', ['Derby'], 'ts hourOfDay', ['0', 'null'])
+      brush('#83008: a point with a fraction is brushed as BETWEEN v-0.0001 AND v+0.0001; DB2 compares the ' +
+            'decimals exactly and also selects 2.4999 and 2.5001', ['DB2'], 'dec', ['2.4999', '2.5', '2.5001'])
+      String whole = '#83007 (most likely #83026): a whole-number point of a numeric SQL expression column is ' +
+         'brushed with = and a string value; the PostgreSQL query fails'
+      brush(whole, ['PostgreSQL'], 'dec', ['0', '1', '100'])
+      brush(whole, ['PostgreSQL'], 'rl', ['0', '1', '10000000000'])
+      // named groups G = abc, '' and H = ABC, abd
+      String caseRule = '#78887 / #82382: in memory the members are compared ignoring case (G and H both match ' +
+         'abc and ABC); pushed they follow the database collation'
+      brush("#83009: the empty member of G is pushed as is null, so '' is a blank point outside G that selects " +
+            'the NULL rows', ['MySQL', 'PostgreSQL', 'SQLServer', 'DB2'], 'vs named group', ["''"])
+      brush("#83009: pushed, G leaves out the '' row; " + caseRule, ['MySQL', 'PostgreSQL', 'SQLServer', 'DB2'],
+            'vs named group', ["'G'"])
+      brush(caseRule + "; Derby also ignores the trailing blank of 'abc ', and G holds it pushed (database rule)",
+            ['Derby'], 'vs named group', ["'G'"])
+      brush(caseRule, ['Oracle', 'Informix'], 'vs named group', ["'G'"])
+      brush(caseRule, all, 'vs named group', ["'H'"])
+      brush("database rule: the database ignores trailing blanks, so 'abc ' is not a point of its own pushed " +
+            '(SQL Server, DB2) or selects abc too (Derby)', ['Derby', 'SQLServer', 'DB2'], 'vs named group',
+            ["'abc '"])
+
+      // crosstabTotal: keys "xtab:<crosstab>_<db>" (the cells) and "xtotal:<crosstab>_<db>" (the total rows)
+      map['xtab:average, no totals_DB2'] = 'database rule: DB2 returns the average of an integer column ' +
+         '(PRODUCT_ID) pushed as an integer (as in #76921, rejected); in memory it is a double'
+      put('#83022: a crosstab whose aggregate is not pushed (Average with totals) looks up the row header ' +
+          'Year(TS) as the raw TS column: one row per timestamp, labelled by its year', all,
+          ['xyear:year average, totals'])
+      map['xyear:year average, no totals_DB2'] = map['xtab:average, no totals_DB2']
+
+      // selNumbers: keys "num:<column> <item>_<db>", one per item that differs
+      def num = { String reason, String db, String col, List<String> items ->
+         items.each { map['num:' + col + ' ' + it + '_' + db] = reason }
+      }
+      String text = '#83026: an = condition on a numeric SQL expression column is bound as a string through the ' +
+         'runtime mirror; the PostgreSQL query fails'
+      num(text, 'PostgreSQL', 'int', ['-1', '-2147483647', '-5', '0', '1', '100', '2147483647', '7', '99'])
+      num(text, 'PostgreSQL', 'dec', ['-0.0001', '-2.5', '0', '0.1', '1', '100', '12345678.9999', '2.4999', '2.5',
+                                      '2.5001'])
+      num(text, 'PostgreSQL', 'rl', ['-0.1', '0', '0.1', '0.15', '0.3333333', '0.5', '1', '100.25', '10000000000',
+                                     '2.718'])
+      num(text, 'PostgreSQL', 'big', ['-1', '-9007199254740993', '0', '1', '9007199254740991', '9007199254740992',
+                                      '9007199254740993', '9007199254740994', '9007199254740995',
+                                      '9223372036854775807'])
+      num('#83028: the column is float, MySQL returns doubles; the selected value converted to float is not in ' +
+          'the list and the selection is dropped (all rows)', 'MySQL', 'rl',
+          ['-0.1', '0.1', '0.15', '0.3333333', '2.718'])
+      num('#83026: the value is bound as a string, MySQL compares it as a double and also selects 2^53+1', 'MySQL',
+          'big', ['9007199254740992'])
+      num('#83027: Oracle NUMBER(19) above 2^53: the list shows 2^53 and 2^53+1 as one item, pushed and in ' +
+          'memory keep different ones', 'Oracle', 'big', ['9007199254740992', '9007199254740993'])
+
+      // nullMeasures: keys "nullm:<component>_<db>"
+      map['nullm:chart_Derby'] = 'database rule: Derby returns the average of a DECIMAL(12,4) with scale 4, ' +
+         'truncated (1.2749 for 1.274975)'
 
       // mixedMerge: keys "mixed:<scenario>_<db>"
       put(cs, ['Oracle', 'PostgreSQL'], ['mixed:vs abc'])
@@ -842,7 +923,8 @@ class VSSelPair_Spec extends Specification {
    }
 
    /**
-    * A chart on table tname: the dimension dim at the date level of spec[1] (none when null), ranked by spec[2],
+    * A chart on table tname: the dimension dim at the date level of spec[1] (no dimension when null, the values
+    * themselves when NONE_DATE_GROUP), ranked by spec[2],
     * and Count(id), Sum, Average of id (of dim when there is no dimension).
     */
    private static void addChart(Viewsheet vs, String name, String tname, DataRef dim, String id, List spec) {
@@ -855,7 +937,10 @@ class VSSelPair_Spec extends Specification {
          measure = id
          VSChartDimensionRef ref = new VSChartDimensionRef((DataRef) dim.clone())
          ref.setGroupColumnValue(dim.getName())
-         ref.setDateLevelValue(spec[1] + '')
+         // NONE_DATE_GROUP: a dimension on the values themselves (a number column)
+         if(spec[1] != XConstants.NONE_DATE_GROUP) {
+            ref.setDateLevelValue(spec[1] + '')
+         }
 
          if(spec[2] != null) {
             ref.setRankingOptionValue(spec[2][0] + '')
@@ -928,6 +1013,712 @@ class VSSelPair_Spec extends Specification {
       }
 
       return base.getAggregateInfo().isEmpty() ? 'rows' : 'sql+mem'
+   }
+
+   /**
+    * Brushed charts (vsBrush): name -> [sheet, table, setup of the dimension (dim, id column), expected rows per
+    * point]. Each chart shows Count(PRODUCT_ID) by one dimension; every point is brushed (the table TP / TM on the
+    * same worksheet table receives the brush, VSAQuery.applySharedCondition) and its Show Details is taken, on
+    * both sides. A point is named as pointKey() shows it. The expected rows are those of the point's group in the
+    * data (RANGES, NUMBER_RANGES, the VS values of selNull). Named groups: G = abc, '' (the empty member stands
+    * for '' and NULL, as the blank item of a list), H = ABC, abd.
+    */
+   static final Map<String, List> BRUSH_CHARTS = [
+      'ts month': ['pairDates1_', 'tsEq_', { VSChartDimensionRef d, String id ->
+         d.setDateLevelValue(XConstants.MONTH_DATE_GROUP + '') },
+         ['1999-12-01 00:00': '(1) 9', '2019-12-01 00:00': '(1) 7', '2020-02-01 00:00': '(5) 1-4, 10',
+          '2020-03-01 00:00': '(3) 5, 6, 11', '2021-01-01 00:00': '(1) 8', 'null': '(14) 12-25']],
+      'ts weekOfYear': ['pairDates1_', 'tsEq_', { VSChartDimensionRef d, String id ->
+         d.setDateLevelValue(XConstants.WEEK_OF_YEAR_DATE_GROUP + '') },
+         ['1': '(3) 7-9', '9': '(5) 1-4, 10', '10': '(3) 5, 6, 11', 'null': '(14) 12-25']],
+      'ts hourOfDay': ['pairDates1_', 'tsEq_', { VSChartDimensionRef d, String id ->
+         d.setDateLevelValue(XConstants.HOUR_OF_DAY_DATE_GROUP + '') },
+         ['0': '(4) 1, 2, 5, 6', '12': '(2) 8, 10', '13': '(2) 3, 11', '23': '(3) 4, 7, 9', 'null': '(14) 12-25']],
+      // the Others point stands for the months left out (1999-12, 2019-12, 2021-01)
+      'ts month top 3 others': ['pairDates1_', 'tsEq_', { VSChartDimensionRef d, String id ->
+         d.setDateLevelValue(XConstants.MONTH_DATE_GROUP + '')
+         d.setRankingOptionValue(XCondition.TOP_N + '')
+         d.setRankingNValue('3')
+         d.setRankingColValue('Count(' + id + ')')
+         d.setGroupOthersValue('true') },
+         ['2020-02-01 00:00': '(5) 1-4, 10', '2020-03-01 00:00': '(3) 5, 6, 11', "'Others'": '(3) 7-9',
+          'null': '(14) 12-25']],
+      // a point with a fraction is brushed as BETWEEN v-0.0001 AND v+0.0001, a whole number with =
+      'dec': ['pairNumbers1_', 'decEq_', { VSChartDimensionRef d, String id -> },
+         ['-2.5': '(1) 10', '-0.0001': '(1) 4', '0': '(1) 6', '0.1': '(1) 3', '1': '(1) 7', '2.4999': '(1) 8',
+          '2.5': '(2) 1, 2', '2.5001': '(1) 9', '100': '(1) 11', '12345678.9999': '(1) 5', 'null': '(14) 12-25']],
+      'rl': ['pairNumbers2_', 'rlEq_', { VSChartDimensionRef d, String id -> },
+         ['-0.1': '(1) 6', '0': '(1) 9', '0.1': '(2) 1, 2', '0.15': '(1) 3', '0.3333333': '(1) 10', '0.5': '(1) 4',
+          '1': '(1) 5', '2.718': '(1) 7', '100.25': '(1) 8', '10000000000': '(1) 11', 'null': '(14) 12-25']],
+      'vs named group': ['pairStrings1_', 'vsEq_', { VSChartDimensionRef d, String id ->
+         SNamedGroupInfo info = new SNamedGroupInfo()
+         info.setDataRef(d.getDataRef())
+         info.setGroupValue('G', ['abc', ''])
+         info.setGroupValue('H', ['ABC', 'abd'])
+         d.setNamedGroupInfo(info)
+         d.setGroupType(String.valueOf(NamedRangeRef.DATA_GROUP)) },
+         ["'G'": '(17) 1, 2, 6, 12-25', "'H'": '(2) 3, 11', "' abc'": '(1) 5', "'a%c'": '(1) 7', "'a_c'": '(1) 8',
+          "'abc '": '(1) 4', "'O'Brien'": '(1) 9', "'null'": '(1) 10']],
+   ]
+
+   static final Map<String, String> BRUSH_SHEETS = ['pairDates1_': 'Ts', 'pairNumbers1_': 'Dec',
+                                                    'pairNumbers2_': 'Rl', 'pairStrings1_': 'Vs']
+
+   def 'brush_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsBrush_' + db, 'brush_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      BRUSH_CHARTS.eachWithIndex { e, n ->
+         String chart = e.key
+         List spec = e.value
+         String name = 'vsBrush' + n + BRUSH_SHEETS[spec[0]] + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name, null, null) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            String id = cols.getAttribute(0).getName()
+            ChartVSAssembly assembly = new ChartVSAssembly(vs, 'C' + t)
+            assembly.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSChartDimensionRef dim = new VSChartDimensionRef((DataRef) c.clone())
+            dim.setGroupColumnValue(c.getName())
+            spec[2](dim, id)
+            assembly.getVSChartInfo().addXField(dim)
+            VSChartAggregateRef agg = new VSChartAggregateRef()
+            agg.setColumnValue(id)
+            agg.setFormulaValue('Count')
+            assembly.getVSChartInfo().addYField(agg)
+            vs.addAssembly(assembly)
+         }
+
+         vt.initVS(null)
+         ViewsheetSandbox box = sandbox(vt)
+         Map<String, List<String>> points = ['P', 'M'].collectEntries { t ->
+            DataSet data = (DataSet) box.getData('C' + t)
+            [(t): (0..<data.getRowCount()).collect { pointKey(data.getData(0, it)) }]
+         }
+         String measure = ((ChartVSAssembly) box.getViewsheet().getAssembly('CP')).getVSChartInfo().getYField(0)
+            .getFullName()
+         lines << chart + ' points P: ' + points.P.join(', ')
+         lines << chart + ' points M: ' + points.M.join(', ')
+         (points.P + points.M).unique().each { String point ->
+            Closure<String> selected = { String t ->
+               points[t].contains(point) ? measure + '^INDEX:' + points[t].indexOf(point) : null
+            }
+
+            // brush: the rows of the table on the same worksheet table
+            vt.initVS(null)
+            List<String> brushed = ['P', 'M'].collect { t ->
+               if(selected(t) == null) {
+                  return 'no point'
+               }
+
+               VSChartBrushEvent event = new VSChartBrushEvent()
+               event.setChartName('C' + t)
+               event.setRangeSelection(false)
+               event.setSelected(selected(t))
+               vt.viewsheetResource.brushOnChart(event, vt.principal)
+               return null
+            }
+            box = sandbox(vt)
+            String a = brushed[0] ?: idsOrError(box, 'TP')
+            String b = brushed[1] ?: idsOrError(box, 'TM')
+
+            if(points.M.contains(point) && plan(box, 'V_MM_TM') != 'memory') {
+               problems << chart + ' ' + point + ': the brushed table M is not computed in memory'
+            }
+
+            lines << judge(String.format('brush   %-22s %-18s %-6s', chart, point, plan(box, 'V_MP_TP')),
+                           'brush:' + chart + ' ' + point + '_' + db, a, b, spec[3][point], problems)
+
+            // Show Details of the point
+            vt.initVS(null)
+            List<String> details = ['P', 'M'].collect { t ->
+               if(selected(t) == null) {
+                  return 'no point'
+               }
+
+               VSChartShowDetailsEvent event = new VSChartShowDetailsEvent()
+               event.setChartName('C' + t)
+               event.setColumn(0)
+               event.setRangeSelection(false)
+               event.setSelected(selected(t))
+
+               try {
+                  return detailIds(vt.viewsheetResource.showDetailOnChart(event, 'C' + t, vt.principal))
+               }
+               catch(Exception ex) {
+                  return error(ex)
+               }
+            }
+            lines << judge(String.format('details %-22s %-18s %-6s', chart, point, ''),
+                           'details:' + chart + ' ' + point + '_' + db, details[0], details[1], spec[3][point],
+                           problems)
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * a chart point as summary.txt shows it: a date as yyyy-MM-dd HH:mm, a number without trailing zeros, a string
+    * quoted, null for NULL
+    */
+   private static String pointKey(Object v) {
+      return v == null ? 'null' : v instanceof Date ? new SimpleDateFormat('yyyy-MM-dd HH:mm').format((Date) v) :
+         v instanceof Number ? number(v) : "'" + v + "'"
+   }
+
+   /**
+    * ids() of a table assembly, or error() when its query fails
+    */
+   private static String idsOrError(ViewsheetSandbox box, String name) {
+      try {
+         return ids(box.getVSTableLens(name, false))
+      }
+      catch(Exception ex) {
+         return error(ex)
+      }
+   }
+
+   /**
+    * the PRODUCT_IDs of a Show Details table (the column whose header ends with product_id, in any case)
+    */
+   private static String detailIds(TableLens lens) {
+      if(lens == null) {
+         return 'no details'
+      }
+
+      Integer col = (0..<lens.getColCount()).find {
+         String.valueOf(lens.getObject(0, it)).toLowerCase().endsWith('product_id')
+      }
+
+      if(col == null) {
+         return 'no product_id column'
+      }
+
+      List<Integer> list = []
+
+      for(int r = 1; lens.moreRows(r); r++) {
+         Object v = lens.getObject(r, col)
+         list << (v == null ? -1 : ((Number) v).intValue())
+      }
+
+      return idList(list)
+   }
+
+   /**
+    * Crosstabs (vsCrosstabTotal) on intEq of DB/pairNumbers1_&lt;db&gt;, products INT_IDS (INT 0, 0, -5, 7, 100, 7,
+    * 1, -1, 99 for products 1-5, 8-11): name -> [ranking [n] of the INT rows by Count (with Others) or null,
+    * subtotals by INT with PRODUCT_ID inside, aggregates [column (id or int), formula], grand totals, expected
+    * total rows]. A crosstab whose formulas all combine (Sum, Count, Max, Min) pushes its GROUP BY and adds the
+    * totals and Others in memory (CrossTabFilter); one with Average, Distinct Count or Median and totals reads the
+    * rows. The expected total rows (Grand Total, Total, Others; "&lt;labels&gt; &lt;measure&gt;=&lt;value&gt;", lower
+    * case, sorted) were derived from the data: Sum(PRODUCT_ID) 53 over 9 products; Top 2 by Count keeps 0 and 7,
+    * Top 3 also -5 (the first of five tied values).
+    */
+   static final Map<String, List> CROSSTABS = [
+      'other formulas, totals': [null, false, [['id', 'Sum'], ['id', 'Count'], ['id', 'Average'],
+         ['id', 'Distinct Count'], ['id', 'Max'], ['id', 'Min']], true,
+         ['grand total average(id)=5.889', 'grand total count(id)=9', 'grand total distinct count(id)=9',
+          'grand total max(id)=11', 'grand total min(id)=1', 'grand total sum(id)=53']],
+      'median, totals': [null, false, [['id', 'Median'], ['id', 'Sum']], true,
+         ['grand total median(id)=5', 'grand total sum(id)=53']],
+      'top 2 others, average, totals': [2, false, [['id', 'Count'], ['id', 'Sum'], ['id', 'Average']], true,
+         ['grand total average(id)=5.889', 'grand total count(id)=9', 'grand total sum(id)=53',
+          'others average(id)=7.6', 'others count(id)=5', 'others sum(id)=38']],
+      'top 3 others tie, average': [3, false, [['id', 'Count'], ['id', 'Sum'], ['id', 'Average']], true,
+         ['grand total average(id)=5.889', 'grand total count(id)=9', 'grand total sum(id)=53',
+          'others average(id)=8.75', 'others count(id)=4', 'others sum(id)=35']],
+      'subtotals': [null, true, [['int', 'Sum'], ['int', 'Average'], ['id', 'Count']], true,
+         ['-1 total average(int)=-1', '-1 total count(id)=1', '-1 total sum(int)=-1', '-5 total average(int)=-5',
+          '-5 total count(id)=1', '-5 total sum(int)=-5', '0 total average(int)=0', '0 total count(id)=2',
+          '0 total sum(int)=0', '1 total average(int)=1', '1 total count(id)=1', '1 total sum(int)=1',
+          '100 total average(int)=100', '100 total count(id)=1', '100 total sum(int)=100',
+          '7 total average(int)=7', '7 total count(id)=2', '7 total sum(int)=14', '99 total average(int)=99',
+          '99 total count(id)=1', '99 total sum(int)=99', 'grand total average(int)=23.111',
+          'grand total count(id)=9', 'grand total sum(int)=208']],
+      'combining formulas, totals': [null, false, [['id', 'Sum'], ['id', 'Count'], ['id', 'Max'], ['id', 'Min']],
+         true, ['grand total count(id)=9', 'grand total max(id)=11', 'grand total min(id)=1',
+                'grand total sum(id)=53']],
+      'combining top 2 others, totals': [2, false, [['id', 'Sum'], ['id', 'Count'], ['id', 'Max'],
+         ['id', 'Min']], true,
+         ['grand total count(id)=9', 'grand total max(id)=11', 'grand total min(id)=1', 'grand total sum(id)=53',
+          'others count(id)=5', 'others max(id)=11', 'others min(id)=3', 'others sum(id)=38']],
+      'combining top 3 others tie': [3, false, [['id', 'Count'], ['id', 'Sum']], true,
+         ['grand total count(id)=9', 'grand total sum(id)=53', 'others count(id)=4', 'others sum(id)=35']],
+      'average, no totals': [null, false, [['id', 'Average'], ['id', 'Sum']], false, []],
+   ]
+
+   /**
+    * Crosstabs by Year(TS) of tsEq (data in RANGES, NULL for products 12-25): name -> [formula of PRODUCT_ID, grand
+    * totals, expected cells]. Average with totals is not pushed (it cannot be combined), the other two are.
+    */
+   static final Map<String, List> CROSSTAB_YEARS = [
+      'year sum, totals': ['Sum', true, 'Year(TS)|Sum(id)|Grand Total / |259|259 / 1999|9|9 / 2019|7|7 / ' +
+         '2020|42|42 / 2021|8|8 / Grand Total|325|325'],
+      'year average, totals': ['Average', true, 'Year(TS)|Average(id)|Grand Total / |18.5|18.5 / 1999|9|9 / ' +
+         '2019|7|7 / 2020|5.25|5.25 / 2021|8|8 / Grand Total|13|13'],
+      'year average, no totals': ['Average', false, 'Year(TS)|Average(id) / |18.5 / 1999|9 / 2019|7 / 2020|5.25 / ' +
+         '2021|8'],
+   ]
+
+   def 'crosstabTotal_#db' () {
+      String name = 'vsCrosstabTotal_' + db
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'crosstabTotal_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+      // the name of the PRODUCT_ID column (upper or lower case by database), in the measure names
+      String id = null
+      build(vt, 'pairNumbers1_' + db, 'intEq_' + db, name, INT_IDS, null) {
+         Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         DataRef pid = cols.getAttribute(0)
+         id = pid.getAttribute()
+         CROSSTABS.eachWithIndex { e, i ->
+            List spec = e.value
+            CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, 'X' + i + t)
+            crosstab.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSCrosstabInfo info = crosstab.getVSCrosstabInfo()
+            VSDimensionRef rows = crosstabDim(c)
+
+            if(spec[0] != null) {
+               rows.setRankingOptionValue(XCondition.TOP_N + '')
+               rows.setRankingNValue(spec[0] + '')
+               rows.setRankingColValue('Count(' + pid.getAttribute() + ')')
+               rows.setGroupOthersValue('true')
+            }
+
+            if(spec[1]) {
+               rows.setSubTotalVisibleValue('true')
+            }
+
+            info.setDesignRowHeaders((spec[1] ? [rows, crosstabDim(pid)] : [rows]) as DataRef[])
+            info.setDesignAggregates(spec[2].collect { List a ->
+               VSAggregateRef agg = new VSAggregateRef()
+               agg.setColumnValue(a[0] == 'id' ? pid.getAttribute() : c.getAttribute())
+               agg.setFormulaValue(a[1])
+               agg
+            } as DataRef[])
+            info.setRowTotalVisibleValue(String.valueOf(spec[3]))
+            info.setColTotalVisibleValue(String.valueOf(spec[3]))
+            vs.addAssembly(crosstab)
+         }
+      }
+
+      vt.initVS(null)
+      ViewsheetSandbox box = sandbox(vt)
+
+      CROSSTABS.eachWithIndex { e, i ->
+         List<TableLens> lenses = ['P', 'M'].collect { t -> box.getVSTableLens('X' + i + t, false) }
+         List<String> grids = lenses.collect { crosstabGrid(it) }
+         List<String> totals = lenses.collect { crosstabTotals(it, id) }
+         String path = crosstabPath(box, 'X' + i + 'P')
+
+         if(crosstabPath(box, 'X' + i + 'M') != 'memory') {
+            problems << e.key + ': M is not computed in memory (' + crosstabPath(box, 'X' + i + 'M') + ')'
+         }
+
+         lines << judge(String.format('crosstab %-32s %-6s', e.key, path), 'xtab:' + e.key + '_' + db, grids[0],
+                        grids[1], null, problems)
+
+         if(e.value[3]) {
+            lines << judge(String.format('totals   %-32s %-6s', e.key, ''), 'xtotal:' + e.key + '_' + db,
+                           totals[0], totals[1], e.value[4].join(', '), problems)
+         }
+      }
+
+      // crosstabs by Year(TS) of tsEq: the whole cells against the expected cells (the id column named id)
+      String dates = 'vsCrosstabYear_' + db
+      vt.asset_id = '1^128^__NULL__^' + dates
+      String tsId = null
+      build(vt, 'pairDates1_' + db, 'tsEq_' + db, dates, null, null) {
+         Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         tsId = cols.getAttribute(0).getAttribute()
+         CROSSTAB_YEARS.eachWithIndex { e, i ->
+            CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, 'Y' + i + t)
+            crosstab.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSDimensionRef year = crosstabDim(c)
+            year.setDateLevelValue(XConstants.YEAR_DATE_GROUP + '')
+            crosstab.getVSCrosstabInfo().setDesignRowHeaders([year] as DataRef[])
+            VSAggregateRef agg = new VSAggregateRef()
+            agg.setColumnValue(tsId)
+            agg.setFormulaValue(e.value[0])
+            crosstab.getVSCrosstabInfo().setDesignAggregates([agg] as DataRef[])
+            crosstab.getVSCrosstabInfo().setRowTotalVisibleValue(String.valueOf(e.value[1]))
+            crosstab.getVSCrosstabInfo().setColTotalVisibleValue(String.valueOf(e.value[1]))
+            vs.addAssembly(crosstab)
+         }
+      }
+
+      vt.initVS(null)
+      box = sandbox(vt)
+
+      CROSSTAB_YEARS.eachWithIndex { e, i ->
+         List<String> grids = ['P', 'M'].collect { t ->
+            crosstabGrid(box.getVSTableLens('Y' + i + t, false)).replace('(' + tsId + ')', '(id)')
+         }
+
+         if(crosstabPath(box, 'Y' + i + 'M') != 'memory') {
+            problems << e.key + ': M is not computed in memory (' + crosstabPath(box, 'Y' + i + 'M') + ')'
+         }
+
+         lines << judge(String.format('crosstab %-32s %-6s', e.key, crosstabPath(box, 'Y' + i + 'P')),
+                        'xyear:' + e.key + '_' + db, grids[0], grids[1], e.value[2], problems)
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * a crosstab dimension on the column of c, without its entity (as the binding dialog makes it)
+    */
+   private static VSDimensionRef crosstabDim(DataRef c) {
+      ColumnRef column = new ColumnRef(new AttributeRef(null, c.getAttribute()))
+      column.setDataType(c.getDataType())
+      VSDimensionRef dim = new VSDimensionRef()
+      dim.setDataRef(column)
+      dim.setGroupColumnValue(c.getAttribute())
+      dim.setDataType(c.getDataType())
+      return dim
+   }
+
+   /**
+    * the cells of a crosstab, rows joined by " / ", numbers rounded to 3 decimals
+    */
+   private static String crosstabGrid(TableLens lens) {
+      List<String> rows = []
+
+      for(int r = 0; lens.moreRows(r); r++) {
+         rows << (0..<lens.getColCount()).collect { crosstabCell(lens.getObject(r, it)) }.join('|')
+      }
+
+      return rows.join(' / ')
+   }
+
+   private static String crosstabCell(Object v) {
+      return v instanceof Number ?
+         new BigDecimal(v.toString()).setScale(3, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() :
+         String.valueOf(v)
+   }
+
+   /**
+    * the total rows of a crosstab (a header cell Grand Total, Total or Others): "&lt;headers&gt;
+    * &lt;measure&gt;=&lt;value of the first value column&gt;", lower case, the id column named id and INT int, sorted
+    */
+   private static String crosstabTotals(TableLens lens, String id) {
+      List<String> items = []
+
+      for(int r = 1; lens.moreRows(r); r++) {
+         List<String> cells = (0..<lens.getColCount()).collect { crosstabCell(lens.getObject(r, it)) }
+         int m = cells.findIndexOf { it.contains('(') }
+
+         if(m < 0 || !cells.take(m).any { it in ['Grand Total', 'Total', 'Others'] }) {
+            continue
+         }
+
+         String measure = cells[m].replace('(' + id + ')', '(id)').toLowerCase()
+         items << (cells.take(m).findAll { it != 'null' } + [measure + '=' + cells[m + 1]]).join(' ').toLowerCase()
+      }
+
+      return items.sort().join(', ')
+   }
+
+   /**
+    * where a crosstab's query runs: "sql" when its table groups and is one SQL (totals and Others are added in
+    * memory), "rows" when it is pushed without grouping (the crosstab aggregates the rows in memory), otherwise
+    * "memory"
+    */
+   private static String crosstabPath(ViewsheetSandbox box, String name) {
+      AssetQuerySandbox aq = box.getAssetQuerySandbox()
+      // AbstractCrosstabVSAQuery.getTableAssembly(analysis, post, sources, snapshot) is private and overloaded;
+      // sources is the protected record CubeVSAQuery.BaseTableSources
+      Method method = AbstractCrosstabVSAQuery.getDeclaredMethod('getTableAssembly', boolean, boolean,
+         Class.forName(CubeVSAQuery.getName() + '$BaseTableSources'), VSCrosstabInfo)
+      method.setAccessible(true)
+      TableAssembly table = (TableAssembly) method.invoke(new CrosstabVSAQuery(box, name, false), false, false,
+                                                          null, null)
+      boolean merged = AssetQuery.createAssetQuery((TableAssembly) table.clone(), AssetQuerySandbox.RUNTIME_MODE, aq,
+                                                   false, -1L, true, false).isQueryMergeable(false)
+      return !merged ? 'memory' : table.getAggregateInfo().isEmpty() ? 'rows' : 'sql'
+   }
+
+   /**
+    * Selection lists on number columns (vsSelNumbers): column -> [sheet, table, the values of products 1-11 (ws_pair_gen.py;
+    * NULL for 12-25)]. Every item is selected on both sides; the expected rows are the products whose value equals
+    * the item as a number (2.5 and 2.5000 are one value), the NULL item gives 12-25.
+    */
+   static final Map<String, List> SEL_NUMBERS = [
+      int: ['pairNumbers1_', 'intEq_', [0, 0, -5, 7, 100, 2147483647, -2147483647, 7, 1, -1, 99]],
+      dec: ['pairNumbers1_', 'decEq_', ['2.5', '2.5000', '0.1', '-0.0001', '12345678.9999', '0', '1', '2.4999',
+                                        '2.5001', '-2.5', '100']],
+      rl: ['pairNumbers2_', 'rlEq_', ['0.1', '0.1', '0.15', '0.5', '1', '-0.1', '2.718', '100.25', '0', '0.3333333',
+                                      '1E10']],
+      big: ['pairNumbers2_', 'bigEq_', ['9007199254740992', '9007199254740992', '9007199254740993',
+                                        '9007199254740994', '9007199254740995', '-9007199254740993', '0', '1',
+                                        '9223372036854775807', '-1', '9007199254740991']],
+   ]
+
+   def 'selNumbers_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsSelNumbers_' + db, 'selNumbers_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      SEL_NUMBERS.each { String col, List spec ->
+         String name = 'vsSelNumbers' + col.capitalize() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            addList(vs, 'SL' + t, t, c)
+         }
+
+         // expected rows by value
+         Map<String, List<Integer>> byValue = [:]
+         spec[2].eachWithIndex { v, i -> byValue.computeIfAbsent(number(v as String)) { [] } << i + 1 }
+         byValue['null'] = (12..25).toList()
+
+         vt.initVS(null)
+         ViewsheetSandbox box = sandbox(vt)
+         Map<String, Map<String, SelectionValue>> items = ['P', 'M'].collectEntries { t ->
+            Map<String, SelectionValue> map = new LinkedHashMap<>()
+            items(box, 'SL' + t).values().each { map[numberItem(it)] = it }
+            [(t): map]
+         }
+         lines << col + ' items P: ' + items.P.keySet().join(', ')
+         lines << col + ' items M: ' + items.M.keySet().join(', ')
+
+         ((items.P.keySet() as List<String>) + (items.M.keySet() as List<String>)).unique().each { String key ->
+            vt.initVS(null)
+            ['P', 'M'].each { t ->
+               if(items[t][key]) {
+                  select(vt, 'SL' + t, items[t][key])
+               }
+            }
+
+            box = sandbox(vt)
+            String a = items.P[key] ? idsOrError(box, 'TP') : 'no item'
+            String b = items.M[key] ? idsOrError(box, 'TM') : 'no item'
+
+            if(items.M[key] && plan(box, 'M') != 'memory') {
+               problems << col + ' ' + key + ': M is not computed in memory (' + plan(box, 'M') + ')'
+            }
+
+            lines << judge(String.format('%-4s %-22s %-6s', col, key, items.P[key] ? plan(box, 'P') : ''),
+                           'num:' + col + ' ' + key + '_' + db, a, b, byValue[key] ? idList(byValue[key]) : null,
+                           problems)
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * a number item as a number without trailing zeros (2.5000 as 2.5), null for the NULL item
+    */
+   private static String numberItem(SelectionValue item) {
+      return item.getValue() == null ? 'null' : number(item.getValue())
+   }
+
+   /**
+    * Aggregates of a measure with NULLs (vsNullMeasures): decEq of DB/pairNumbers1_&lt;db&gt; without product 5, with a
+    * SQL expression dimension GRP added to the table: A = products 1-4 (DEC 2.5, 2.5000, 0.1, -0.0001, no NULL),
+    * B = 6-14 (0, 1, 2.4999, 2.5001, -2.5, 100 and three NULLs), C = 15-25 (all NULL). Expected by group (SQL
+    * semantics: COUNT, AVG, MIN, MAX, SUM skip NULLs; an all-NULL group has COUNT 0 and NULL for the others), measure
+    * names in lower case without blanks, v the DEC column, id PRODUCT_ID; numbers rounded to 4 decimals.
+    */
+   static final Map<String, Map<String, String>> NULL_EXPECTED = [
+      a: ['count(id)': '4', 'count(v)': '4', 'distinctcount(v)': '3', 'sum(v)': '5.0999', 'average(v)': '1.275',
+          'min(v)': '-0.0001', 'max(v)': '2.5'],
+      b: ['count(id)': '9', 'count(v)': '6', 'distinctcount(v)': '6', 'sum(v)': '103.5', 'average(v)': '17.25',
+          'min(v)': '-2.5', 'max(v)': '100'],
+      c: ['count(id)': '11', 'count(v)': '0', 'distinctcount(v)': '0', 'sum(v)': 'null', 'average(v)': 'null',
+          'min(v)': 'null', 'max(v)': 'null'],
+      'grand total': ['count(id)': '24', 'count(v)': '10', 'distinctcount(v)': '9', 'sum(v)': '108.5999',
+                      'average(v)': '10.86', 'min(v)': '-2.5', 'max(v)': '100'],
+   ]
+
+   /**
+    * the components: name -> [kind, measures as [column (id or v), formula], grand totals]
+    */
+   static final Map<String, List> NULL_COMPONENTS = [
+      'chart': ['chart', [['id', 'Count'], ['v', 'Count'], ['v', 'Distinct Count'], ['v', 'Sum'], ['v', 'Average'],
+                          ['v', 'Min'], ['v', 'Max']], false],
+      'crosstab, all formulas, totals': ['crosstab', [['id', 'Count'], ['v', 'Count'], ['v', 'Distinct Count'],
+         ['v', 'Sum'], ['v', 'Average'], ['v', 'Min'], ['v', 'Max']], true],
+      'crosstab, combining formulas, totals': ['crosstab', [['v', 'Count'], ['v', 'Sum'], ['v', 'Min'],
+         ['v', 'Max']], true],
+   ]
+
+   def 'nullMeasures_#db' () {
+      String name = 'vsNullMeasures_' + db
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'nullMeasures_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+      String id = null
+      String v = null
+      build(vt, 'pairNumbers1_' + db, 'decEq_' + db, name, (1..25).toList() - 5, { TableAssembly table ->
+         ColumnSelection cols = table.getColumnSelection(false)
+         String dec = ((ExpressionRef) ((ColumnRef) cols.getAttribute(1)).getDataRef()).getExpression()
+         // the PRODUCT_ID column as the expressions of the pair tables write it
+         String pid = (dec =~ /(?i)CASE WHEN (.+?) = 1 THEN/)[0][1]
+         ExpressionRef grp = new ExpressionRef(null, 'GRP')
+         grp.setExpression("CASE WHEN ${pid} <= 4 THEN 'A' WHEN ${pid} <= 14 THEN 'B' ELSE 'C' END")
+         ColumnRef column = new ColumnRef(grp)
+         column.setDataType(XSchema.STRING)
+         cols.addAttribute(column)
+         table.setColumnSelection(cols, false)
+      }, null) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         id = cols.getAttribute(0).getAttribute()
+         v = c.getAttribute()
+         DataRef grp = cols.getAttributes().find { it.getAttribute() == 'GRP' }
+
+         NULL_COMPONENTS.eachWithIndex { e, i ->
+            List spec = e.value
+            List<List> measures = spec[1]
+
+            if(spec[0] == 'chart') {
+               ChartVSAssembly chart = new ChartVSAssembly(vs, 'N' + i + t)
+               chart.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+               VSChartDimensionRef dim = new VSChartDimensionRef((DataRef) grp.clone())
+               dim.setGroupColumnValue(grp.getName())
+               chart.getVSChartInfo().addXField(dim)
+               measures.each { m ->
+                  VSChartAggregateRef agg = new VSChartAggregateRef()
+                  agg.setColumnValue(m[0] == 'id' ? id : v)
+                  agg.setFormulaValue(m[1])
+                  chart.getVSChartInfo().addYField(agg)
+               }
+               vs.addAssembly(chart)
+            }
+            else {
+               CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, 'N' + i + t)
+               crosstab.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+               VSCrosstabInfo info = crosstab.getVSCrosstabInfo()
+               info.setDesignRowHeaders([crosstabDim(grp)] as DataRef[])
+               info.setDesignAggregates(measures.collect { m ->
+                  VSAggregateRef agg = new VSAggregateRef()
+                  agg.setColumnValue(m[0] == 'id' ? id : v)
+                  agg.setFormulaValue(m[1])
+                  agg
+               } as DataRef[])
+               info.setRowTotalVisibleValue(String.valueOf(spec[2]))
+               info.setColTotalVisibleValue(String.valueOf(spec[2]))
+               vs.addAssembly(crosstab)
+            }
+         }
+      }
+
+      vt.initVS(null)
+      ViewsheetSandbox box = sandbox(vt)
+
+      NULL_COMPONENTS.eachWithIndex { e, i ->
+         List spec = e.value
+         boolean chart = spec[0] == 'chart'
+         List<String> got = ['P', 'M'].collect { t ->
+            try {
+               return chart ? measureItems((DataSet) box.getData('N' + i + t), id, v) :
+                  measureItems(box.getVSTableLens('N' + i + t, false), id, v)
+            }
+            catch(Exception ex) {
+               return error(ex)
+            }
+         }
+         // the expected items of the measures shown, with the grand total row for a crosstab with totals
+         List<String> measures = spec[1].collect { m -> (m[1].replace(' ', '') + '(' + m[0] + ')').toLowerCase() }
+         String expected = NULL_EXPECTED.findAll { g, map -> g != 'grand total' || spec[2] }
+            .collectMany { g, map -> measures.collect { g + ' ' + it + '=' + map[it] } }.sort().join(', ')
+         String path = chart ? chartPath(box, 'N' + i + 'P') : crosstabPath(box, 'N' + i + 'P')
+         String mPath = chart ? chartPath(box, 'N' + i + 'M') : crosstabPath(box, 'N' + i + 'M')
+
+         if(mPath != 'memory') {
+            problems << e.key + ': M is not computed in memory (' + mPath + ')'
+         }
+
+         lines << judge(String.format('%-38s %-6s', e.key, path), 'nullm:' + e.key + '_' + db, got[0], got[1],
+                        expected, problems)
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * the cells of a chart's data set: "&lt;group&gt; &lt;measure&gt;=&lt;value&gt;" for every measure, in lower case without
+    * blanks in the measure, the id column named id and the value column v, numbers rounded to 4 decimals, sorted
+    */
+   private static String measureItems(DataSet data, String id, String v) {
+      List<String> items = []
+
+      for(int r = 0; r < data.getRowCount(); r++) {
+         for(int c = 1; c < data.getColCount(); c++) {
+            items << measureItem(String.valueOf(data.getData(0, r)), data.getHeader(c), data.getData(c, r), id, v)
+         }
+      }
+
+      return items.sort().join(', ')
+   }
+
+   /**
+    * the cells of a crosstab with one row header and the measures in rows, as measureItems (the Grand Total row
+    * included)
+    */
+   private static String measureItems(TableLens lens, String id, String v) {
+      List<String> items = []
+
+      for(int r = 1; lens.moreRows(r); r++) {
+         items << measureItem(String.valueOf(lens.getObject(r, 0)), String.valueOf(lens.getObject(r, 1)),
+                              lens.getObject(r, 2), id, v)
+      }
+
+      return items.sort().join(', ')
+   }
+
+   private static String measureItem(String group, String measure, Object value, String id, String v) {
+      String m = measure.replace(' ', '').replace('(' + id + ')', '(id)').replace('(' + v + ')', '(v)').toLowerCase()
+      String cell = value instanceof Number ?
+         new BigDecimal(value.toString()).setScale(4, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() :
+         String.valueOf(value)
+      return group.toLowerCase() + ' ' + m + '=' + cell
    }
 
    /**
@@ -1191,6 +1982,16 @@ class VSSelPair_Spec extends Specification {
    private static void build(ViewsheetTest vt, String sheet, String tableName, String name, List<Integer> ids,
                              Closure shape, Closure addSelections)
    {
+      build(vt, sheet, tableName, name, ids, null, shape, addSelections)
+   }
+
+   /**
+    * @param prepare when not null, called with the source table before P and B are copied from it (e.g. to add a
+    * SQL expression column, which P and B then both have)
+    */
+   private static void build(ViewsheetTest vt, String sheet, String tableName, String name, List<Integer> ids,
+                             Closure prepare, Closure shape, Closure addSelections)
+   {
       def repository = AssetUtil.getAssetRepository(false)
       Worksheet src = (Worksheet) repository.getSheet(
          AssetEntry.createAssetEntry('1^2^__NULL__^DB/' + sheet + ORG), vt.principal, false, AssetContent.ALL)
@@ -1198,6 +1999,11 @@ class VSSelPair_Spec extends Specification {
       Worksheet ws = (Worksheet) src.clone()
       TableAssembly table = (TableAssembly) ws.getAssembly(tableName)
       assert table != null: 'no table ' + tableName + ' in DB/' + sheet
+
+      if(prepare != null) {
+         prepare(table)
+      }
+
       TableAssembly p = (TableAssembly) table.copyAssembly('P')
       TableAssembly b = (TableAssembly) table.copyAssembly('B')
       ws.getAssemblies().each { ws.removeAssembly(it.getName()) }

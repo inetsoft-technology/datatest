@@ -58,6 +58,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | 空串与 NULL 合成一项，选中后生成 NULL 条件 | `SelectionListVSAQuery.java:182` 把 `""` 改成 null | **已修复**（#82640）：空白项下推为 `is null or = ''`，7 个库两边都得到 `''` 和 NULL 行 |
 | 真实的字符串值 `"null"` 被当成 NULL | list 用 `Tool.getData(..., strictNull=false)`（:325-329）；tree 用 strictNull=true，运行时条件同样是 is null，原因未定位 | **已修复**（#82639）：7 个库 list 和 tree 都只选中文本 'null' 那一行 |
 | 选择列表绑定聚合列（Sum、Average） | 聚合列在 vs 里是 double，选中项按 double 转换后用 `=` 比较 | **已确认**（#82976）：值不能用 double 精确表示时（BIGINT 求和超过 2^53、位数多的平均值）选中后一行都没有，7 个库都有，Informix 走内存也一样；PostgreSQL 上除 REAL 求和外，下推的查询直接失败 |
+| 选择列表绑定数值列（INTEGER、DECIMAL、REAL、BIGINT） | 选中值按列类型转换后用 `=` 比较 | **已确认**（`selNumbers`）：SQL 表达式列上 `=` 的值经运行时镜像按字符串绑定，PostgreSQL 上每一项的查询都失败、MySQL 按 double 比较（#83026；ws 的 #82379 只修了 worksheet，物理列 `= 3` 正常）；Oracle NUMBER(19) 的 2^53 与 2^53+1 在列表里合成一项，两边保留的不同（#83027）；列声明为 float 而 MySQL 返回 double 时，0.1 这类项的选择被丢掉、表格显示全部行（#83028）；其他库、其他取值两边都对 |
 | 大小写、尾部空格 | 不 trim、不转大小写 | **已确认**，与 ws 成对对照相同：Oracle、PostgreSQL、DB2、Derby 下推区分大小写，内存不区分；Derby、DB2、SQL Server 忽略尾部空格（#78887 和数据库规则） |
 | 列表取值与选中后的过滤对不上 | 下推的列表是 SELECT DISTINCT，按数据库排序规则 | **已确认**：MySQL、SQL Server 的列表没有 'ABC'，Derby、DB2、SQL Server 没有 'abc '（合进 'abc'），选 'abc' 时这些行也被选中；内存列表各项都有。数据库规则 |
 | 时间戳值丢毫秒 | 取值字符串格式为 `yyyy-MM-dd HH:mm:ss`（`CoreTool.java:1750`） | 推测：带毫秒的行两边都匹配不上；SQL Server DATETIME 精度为 3 毫秒，结果可能还不同 |
@@ -118,6 +119,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 
 - 不能 aoa，且有 post 条件、组合计或公式不能下推时，聚合不下推（:1435-1440）。
 - 总计、小计、Top N、Others 始终由 `CrossTabFilter` / `SummaryFilter` 在内存计算（:643-720）。下推时它们处理的是数据库算好的部分聚合；不下推时处理的是原始行。
+- **已确认**（`crosstabTotal`）：公式都能合并（Sum、Count、Max、Min）时，GROUP BY 下推，总计、Others 在内存补上；有 Average、Distinct Count、Median 又显示总计时只用 SQL 读行；Average 不显示总计时下推。M 一侧都在内存。**已确认**（#83022）：聚合不下推时（Average、Median、Distinct Count 等加总计），行维度 `Year(TS)` 被当成原始 TS 列查找，日期级别失效，每个时间戳一行（两边都错，与数据库无关）；下推时正确。总计、Top N 的样板用 INT 列做维度，另有 3 张按年的交叉表复现 #83022。
 
 **日期分组**：`uql/asset/DateRangeRef.getExpression`（:1040-1150）把分组级别映射到 `sqlhelper.xml` 里的函数。
 
@@ -132,7 +134,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | INT 求和溢出 | | **已确认无问题**：和超过 2^31 时 7 个库两边都正确 |
 | 其他日期级别 | | **已确认无问题**：年、季、月、周、日、时，季度、月份、月内第几天、星期几，TIMESTAMP 和 DATE（Oracle 带时分秒）两边都与期望一致 |
 | Top N 并列、Others | 图表的排名在内存（见上） | **已确认无问题**（图表）：Top 3、Top 4（三个月并列）、Bottom 2，带或不带 Others，两边一致；交叉表另见 vsCrosstabTotal |
-| 总计 | 对部分聚合再聚合与对原始行聚合 | 两边求和结果应该一致；avg、distinct count 的总计要看 aoa 的规则 |
+| 总计 | 对部分聚合再聚合与对原始行聚合 | **已确认无问题**：总计、小计、Top N + Others（含边界上的并列，保留排序在前的值）7 个库两边一致、与期望一致；不能合并的公式加总计时不下推，不会出现平均的平均。DB2 上整数列的平均取整（数据库规则） |
 | 计算字段、named group、表达式分组列 | 不可合并时整块回到内存 | 表达式列的 SQL 被当 JavaScript 执行（ws #82381、#75698） |
 
 ### 2.6 交互：brush、zoom、exclude、show details、钻取
@@ -149,10 +151,13 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | 风险 | 下推与内存 |
 |---|---|
 | exclude 空值点得到 NOT NULL | SQL `IS NOT NULL` 保留 `''` 行，内存去掉 |
-| brush 按周或按小时分组的点 | 继承 WeekOfYear、小时函数在 SQL 和内存上的差异 |
-| brush 小数点用 ±0.0001 | DECIMAL 与 DOUBLE 列上的近似值；REAL 列在 DB2 上提升精度 |
-| 未展开的 Others | 什么都匹配不上，或者匹配到真实的值 "Others" |
-| named group 的 null 项 | 推测是 bug：`VSAQuery:902` 用 AND 连接 one of 里的 null 项 |
+| brush 按周或按小时分组的点 | **已确认**（`brush`）：brush 条件用同一个日期函数下推。WeekOfYear 的点和选中的行在 Oracle、MySQL、PostgreSQL、SQL Server、DB2 上与内存不同（#82200）；Derby 上 brush 0 点选中 NULL 行（#82978）；月份点 7 个库一致 |
+| brush 小数点用 ±0.0001 | **已确认**（#83008）：误差是 float 的 0.0001，DB2 精确比较，brush 2.5 时把 2.4999、2.5001 也选中；其他库和内存碰巧不选 |
+| brush 整数值点 | **已确认**（#83007）：DECIMAL、REAL 列上 0、1、100 等点用 `=` 和字符串值下推，PostgreSQL 查询失败；其他库正确 |
+| 未展开的 Others | **已确认无问题**：brush Others 点选中被归入 Others 的行，7 个库两边一致 |
+| named group 的空值成员 | **已确认**（#83009）：成员 `''` 下推成 `is null`，`''` 行成为组外的空白点，brush 它选中 NULL 行；brush 组时漏掉 `''` 行（Oracle 除外）；成员的大小写、尾部空格按库规则（#78887、#82382） |
+| named group 的 null 项（`VSAQuery:902`） | 未复现：单点 brush 和 show details 生成的组条件是 OR 连接的等值（`SNamedGroupInfo.getGroupCondition`），不经过 one of 分支；推测多点选择时会走到 |
+| show details | **已确认**：每个点的明细与 brush 选中的行相同（上面几条同样出现） |
 
 ### 2.7 输入组件作变量
 
@@ -207,12 +212,17 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
    - 图表、交叉表导出数据集。
    - 变量和交互之后，导出受影响组件的数据。
 2. **在代码里建、在代码里设状态**：用例在运行时从 pair 系列 worksheet 的表建出 worksheet 和 viewsheet，存进 storage，不进 zip。状态经 viewer 的服务设置（选择用 `VSSelectionService.applySelection`，brush、zoom 用对应的服务），不用书签。同一组取值循环跑 7 个库。
+   - 代码里建的组件与界面保存的不完全相同：组合 slider 要设 `TimeSliderVSAssemblyInfo.setComposite(true)`，否则保存后按单列读回；交叉表维度要按 `CrosstabVSAQuerySupport.dateDim` 的写法建（不带实体的 `ColumnRef`，设数据类型）。只在两边都错时才能发现的 bug（如 #83022），报之前用界面保存的 viewsheet 再确认一次。
 3. **两份结果**：同一个 viewsheet 里放两套组件，做同样的选择或交互：
    - 一套绑定原表 P（下推）；
    - 一套绑定 M：同一张表副本上的镜像表，关闭 Merge SQL（内存）。
 
    每次选择后检查运行时表能否合并（`isSourceMergeable`、`isPreConditionListMergeable`），确认 P 走 SQL、M 在内存，结果写进 summary。
+
+   P 的执行路径不只“下推 / 内存”两种，summary 分开记：`sql`（一条 SQL）、`split`（AND 连接的条件拆开，能合并的进 WHERE，其余在内存，`PreAssetQuery.mergeWhere`）、`rows`（只用 SQL 读明细行，分组和聚合在内存：带排名的图表，不能合并的公式加总计的交叉表）、`sql+mem`（下推 GROUP BY，排名、Others、总计在内存）。P 走 `rows` 时与 M 用的是同一段聚合代码，两边对比不出差异（#83022 就在这条路径上）。所以按代码分支（`ChartVSAQuery` :1747-1898、`AbstractCrosstabVSAQuery.pushDownAggregate`）列出路径，每条路径至少一个带期望值的样板。图表的 `sql+mem` 路径（计划 2.5 所说的“基表保留 GROUP BY、排名在镜像表”）还没有观察到：带 Average 的排名图表是 `rows`，要用只含能合并公式的排名图表验证。
 4. **期望值独立核对**：每个样板的数据只有几十行，取值都是精心挑选的。期望行由用例按 SQL 语义写出，或者用 JDBC 直接对库查出。两份结果都与期望比较，差异按 bug 号或数据库规则记入白名单。
+   - P、M 对比只能发现两边不同的问题；两边一样错的（#83022、#82974）只有期望值能发现。每个样板都要有期望值。现在缺的：`mixedMerge` 没有期望值；`crosstabTotal` 的 INT 交叉表只有总计、小计、Others 行有期望值，其余单元格只比两边。
+   - 度量含 NULL：pair 表每张只有 PRODUCT_ID 和一列取值，`nullMeasures` 在复制表之前加一个 SQL 表达式维度列（`build` 的 prepare），让 DECIMAL 度量分成无 NULL、部分 NULL、全为 NULL 三组。**已确认无问题**：COUNT(列) 与行数、Distinct Count、SUM、AVG、MIN、MAX，全为 NULL 的组（计数 0，其余为 NULL）和总计，图表与交叉表的 sql、rows、memory 三条路径，7 个库两边都与期望一致；Derby 上 DECIMAL 的平均截到 4 位小数（数据库规则）。
 5. **复用 dbmatrix**：
    - 用例放进 `dbmatrix`，数据来自现有的 pair 系列 worksheet（`pairDates`、`pairNumbers`、`pairStrings`）。
    - 把 `WSPair_Spec` 里的 `DBS`、`runDbs`、`allow(...)` 白名单、`summarize`、`rows`、`ids`（改成可配置主键列）抽到 commons，ws 和 vs 共用。
@@ -233,13 +243,15 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | vsCalendar（已完成：`VSSelPair_Spec.calendar`） | Calendar 选天、周、月、年，双日历范围 | 见 2.4 |
 | vsSelAgg（已完成：`VSSelPair_Spec.selAgg`、`compositeSlider`、`mixedMerge`） | 选择组件绑定聚合表（分组列、计数列，数值列的 Sum、Average）；组合 slider（含 NULL、`''`、大小写）；VS 列表与脚本计算字段列表同时选择 | 见 1“条件放到哪”、2.1 聚合列、2.3 组合 slider |
 | vsChartDate（已完成：`VSSelPair_Spec.chartDate`） | 图表按 12 个日期级别分组（TIMESTAMP、DATE），Top N 并列、Bottom N、Others，计数、求和、平均，INT 求和溢出；NULL 日期 | 见 2.5 |
-| vsBrush | brush 按月、周、小时分组的点，DECIMAL、REAL 列上的小数点，Others 点；之后其他组件的明细；show details，named group（含 null 项，`VSAQuery:902`） | 见 2.6 |
-| vsCrosstabTotal | 交叉表 Top N + Others + 总计，aoa 与非 aoa | 总计、并列 |
+| vsBrush（已完成：`VSSelPair_Spec.brush`） | brush 按月、年内第几周、小时分组的点，DECIMAL、REAL 列上的点，Others 点，named group（含空值成员）；brush 后同表的表格；每个点的 show details | 见 2.6 |
+| vsCrosstabTotal（已完成：`VSSelPair_Spec.crosstabTotal`） | 交叉表 Top N + Others + 总计、小计，能合并与不能合并的公式，Top N 边界并列；按年分组加 Sum / Average、总计开或关 | 见 2.5 |
+| vsSelNumbers（已完成：`VSSelPair_Spec.selNumbers`） | INTEGER、DECIMAL、REAL、BIGINT 列上的选择列表逐项选中 | 见 2.1 |
+| vsNullMeasures（已完成：`VSSelPair_Spec.nullMeasures`） | 度量含 NULL 的图表、交叉表（计数、去重计数、和、平均、最小、最大，含全为 NULL 的组和总计） | 见第 4 节第 4 项 |
 | vsInputVar | Combo、Radio、Text Input、Slider、Spinner 给变量，列为 DECIMAL、BIGINT、DATE；多选数组接 `one of` | 变量类型转换 |
 | vsDateCompare | 日期比较，TIMESTAMP 与 DATE 列 | 见 2.8；固定“今天”或只比较两边是否一致 |
 | vsMV | 在 vsSelNull、vsRangeTs 的数据上建 MV 抽查一次 | 用 MV 的结果与内存那一份一致 |
 
-vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum、vsSelAgg、vsChartDate 已完成。M 一侧（Merge SQL = false 的镜像）上，绑定的 ws 聚合表和图表自己的聚合都在内存执行（vsSelAgg、vsChartDate 确认）；图表的执行路径用 `ChartVSAQuery` 生成的表检查。接下来做 vsBrush、vsCrosstabTotal、vsExclude，最后做 vsInputVar、vsDateCompare、vsMV。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
+vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum、vsSelAgg、vsChartDate、vsBrush、vsCrosstabTotal 已完成。M 一侧（Merge SQL = false 的镜像）上，绑定的 ws 聚合表、图表和交叉表自己的聚合都在内存执行（vsSelAgg、vsChartDate、vsCrosstabTotal 确认）；图表的执行路径用 `ChartVSAQuery` 生成的表检查。接下来做 vsExclude，最后做 vsInputVar、vsDateCompare、vsMV。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
 
 **后续项**（风险与上面的样板相同，样板做完后再补）：
 
@@ -251,9 +263,24 @@ vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetRe
 
 **暂不覆盖**：ClickHouse（等数据扩充）；数据库会话时区与 JVM 时区不同、夏令时（测试环境没有这样的服务器库）。
 
+### 5b. 问题类型 × 组件
+
+同一类问题在各组件里由各自的代码路径产生，修复一处不覆盖其他处（如 #82640 只修了选择列表）。按格检查；“未测”的格随对应样板补上。
+
+| 问题类型 | 已确认 | 无问题 | 未测 |
+|---|---|---|---|
+| 界面取值转成条件值时的类型（double、字符串）；PostgreSQL 对类型最严，要必测 | 数值 slider（#82645，已修）；聚合列上的选择列表（#82976）；数值 SQL 表达式列上的选择（#83026）；列类型 float、值为 double 时选择被丢掉（#83028）；brush 整数值点（#83007）；brush 小数点 ±0.0001（#83008） | 日期 slider、日历的边界；物理数值列上的选择 | 数值列上的 selection tree；输入组件给变量（vsInputVar）；日期比较（vsDateCompare）；表格列过滤 |
+| `''` 与 NULL | 选择列表、selection tree 的空白项（#82640，已修）；named group 的空值成员（#83009）；组合 slider 第一列为 `''` 的刻度（#82974）；内存 is null 匹配 `''`（#82547，ws） | 图表、交叉表的 NULL 组 | exclude 空值点（vsExclude）；交叉表的 named group；单列字符串 slider；Selection Container |
+| 排序规则（大小写、尾部空格、标点） | 组合 slider 的字符串区间（#82975）；选择列表的 DISTINCT、分组（数据库规则，#82382） | 日期、数值的区间 | 单列字符串 slider；按值排序加 Top N |
+| 日期函数下推 | WeekOfYear（#82200）；Derby HourOfDay 的 NULL（#82978）；交叉表聚合不下推时日期级别失效（#83022） | 年、季、月、周、日、时等其他级别，图表和 brush | 交叉表的其他日期级别、列方向的日期维度 |
+| 大数与精度 | BIGINT 求和超过 2^53 的选中（#82976）；Oracle NUMBER(19) 超过 2^53 的列表项合并（#83027）；MySQL、PostgreSQL 上 BIGINT 平均读错（#82977，ws 层） | INT 求和超过 2^31 | 小数位多的 DECIMAL 在图表、交叉表上的显示和总计 |
+| 聚合遇到 NULL 度量 | | 计数、去重计数、和、平均、最小、最大，全为 NULL 的组，总计（`nullMeasures`） | Median、Mode、百分位等其他公式；NULL 在维度和度量上同时出现 |
+
 ## 6. 待确认
 
-- 交叉表自己的聚合在 M 一侧是否也在内存执行（vsCrosstabTotal 验证；图表已由 vsChartDate 确认）。
 - Informix 上 viewsheet 的选择不下推，是否为预期行为（#82642，待开发答复）。
-- 推测的 bug：`VSAQuery:902`（named group 的 null 项），样板复现后再报。
+- 推测的 bug：`VSAQuery:902`（named group 的 null 项）单点 brush 走不到，多点选择时再验证。
 - 日期比较依赖运行日期，是否需要开发提供注入“今天”的方式（ws.md 第 6 节已问过 `DateCondition` 的 Clock 注入）。
+- #83022 只在代码建的交叉表上复现，要用界面保存的 viewsheet 再确认一次（见第 4 节第 2 项）。
+- Informix 上 vs 的选择从不下推（#82642），这批样板在 Informix 上只测到内存一侧；对 Informix 的下推结论都来自 worksheet 的成对对照。
+- 还没有样板的交互：多点 brush（`VSAQuery:902` 的 null 项）、zoom、钻取、交叉表的 show details、表格列过滤、Selection Container、Calc 表（见“后续项”）。
