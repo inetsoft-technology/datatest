@@ -98,7 +98,7 @@ G1、G2/G21（`checkConvert` 的 `allowedDiff`）、G6–G9、G15–G17、Dashbo
 
 | 被测 | 说明 |
 |---|---|
-| `CalcTableVSAQuery` 双路径（`getTableLens`、`createCrosstabAssemblies`） | **不在产品仓库做，放 datatest。** 快速路径在 `CalcTableVSAQuery.java:198` 直接 `new CrosstabVSAQuery(box, …)`，mock 沙箱走不通，要真实沙箱；"两路径不一致以谁为准"代码里没声明，需开发确认，先按"应一致"设计。`createCrosstabAssemblies` 只有临时名的测试 |
+| `CalcTableVSAQuery` 双路径（`getTableLens`、`createCrosstabAssemblies`） | **已在产品仓库用 Java 做（2026-12-02，`CalcTableVSAQueryPathAgreementTest` 在真实沙箱上跑两条路径逐格对照）。** 快速路径在 `CalcTableVSAQuery.java:198` 直接 `new CrosstabVSAQuery(box, …)`，mock 沙箱走不通，要真实沙箱；"两路径不一致以谁为准"代码里没声明，需开发确认，先按"应一致"设计。`createCrosstabAssemblies` 只有临时名的测试 |
 | `toList` / `mapList` | `toList(…,"sort=desc,maxrows=2")` 对 `[4,1,3,2]` 界面显示 `3,4`（预期 `4,3`）：`maxrows` 截断后又用 `sort2` 升序再排（`FormulaFunctions.java:178-184`、`:1510`），记在 #81071 |
 | 日期分组（`createGroupCond`、`toList` 的 `rounddate`/`date`） | `toList` 各级别已覆盖；周起始日见 #81261；`interval>1` 回退（`CalcTableVSAQuery.java:1527`）与脚本路径是否一致、时区取哪个，待开发确认 |
 | `CalcTableScope` 脚本 vs 交叉表 | 测试注释认为脚本路径的字符串中位数（无值）是对的，#81084 备注认为交叉表路径像是对的，互相矛盾 |
