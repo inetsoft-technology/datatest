@@ -1,0 +1,4 @@
+vs abc               sql    (2) 1, 2 | memory (3) 1-3 | #78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation
+e abc                split  (3) 1-3
+both abc             split  (2) 1, 2 | memory (3) 1-3 | split: VS = abc in SQL (#78887 (documented in #79386): in memory strings are compared ignoring case (string.compare.casesensitive=false), pushed they follow the database collation, and trailing blanks on Derby, DB2), E = abc in memory; the rows are those both keep
+both abd             split  (1) 11

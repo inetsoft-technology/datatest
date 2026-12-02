@@ -1,6 +1,15 @@
 package inetsoft.test.viewsheet.cases
 
+import inetsoft.graph.data.DataSet
 import inetsoft.report.TableLens
+import inetsoft.report.composition.execution.ChartVSAQuery
+import inetsoft.uql.XConstants
+import inetsoft.uql.viewsheet.ChartVSAssembly
+import inetsoft.uql.viewsheet.graph.VSChartAggregateRef
+import inetsoft.uql.viewsheet.graph.VSChartDimensionRef
+import inetsoft.uql.viewsheet.graph.VSChartInfo
+import java.math.RoundingMode
+import java.text.SimpleDateFormat
 import inetsoft.report.composition.ChangedAssemblyList
 import inetsoft.report.composition.RuntimeViewsheet
 import inetsoft.report.composition.execution.AssetQuery
@@ -17,8 +26,20 @@ import inetsoft.test.worksheet.cases.WSPair_Spec
 import inetsoft.uql.ColumnSelection
 import inetsoft.uql.ConditionItem
 import inetsoft.uql.ConditionList
+import inetsoft.uql.JunctionOperator
 import inetsoft.uql.XCondition
+import inetsoft.uql.asset.ColumnRef
+import inetsoft.uql.erm.AttributeRef
+import inetsoft.uql.erm.ExpressionRef
+import inetsoft.uql.schema.XSchema
+import inetsoft.uql.viewsheet.CalculateRef
+import inetsoft.uql.viewsheet.CompositeTimeInfo
+import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo
+import inetsoft.uql.asset.AggregateFormula
+import inetsoft.uql.asset.AggregateInfo
+import inetsoft.uql.asset.AggregateRef
 import inetsoft.uql.asset.AssetCondition
+import inetsoft.uql.asset.GroupRef
 import inetsoft.util.Tool
 import inetsoft.uql.asset.AssetContent
 import inetsoft.uql.asset.AssetEntry
@@ -64,6 +85,11 @@ import spock.lang.Specification
  * rangeDates does the same with a range slider on the TIMESTAMP and DATE columns of DB/pairDates1_&lt;db&gt; (RANGES),
  * rangeNumbers with a number range slider on the number columns of DB/pairNumbers1/2_&lt;db&gt; (NUMBER_RANGES),
  * calendar with a single and a double calendar on the same columns (CALENDARS).
+ * selAgg puts the lists on aggregated tables (the runtime mirror over the aggregate takes the selection as a
+ * WHERE over the GROUP BY subquery): VS grouped and counted, and number columns summed and averaged
+ * (AGG_NUMBERS). compositeSlider selects ranges of a composite slider on (VS, PRODUCT_ID) (COMPOSITE_RANGES).
+ * mixedMerge selects on VS and on a script calculated field together (MIXED). chartDate compares charts grouped
+ * by date levels on the two tables (CHARTS).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
@@ -107,22 +133,61 @@ class VSSelPair_Spec extends Specification {
       allow(distinct, ['Derby', 'DB2', 'SQLServer'], ["'abc '"])
       // Informix: no max rows, so the runtime mirror that a viewsheet puts on a bound table is never merged
       // (MirrorQuery.isSourceMergeable) and P is computed in memory too
-      allow("#82639: the item of the text 'null' selects with \"is null\": the NULL rows (and '' in " +
-            "memory) instead of product 10", all, ["'null'"])
-      allow("#82640: the list shows '' and NULL as one item; pushed \"is null\" leaves out the '' row " +
-            "(no item can select it), in memory it is kept", all - ['Oracle', 'Informix'], ['null'])
-      // rangeDates: keys are the summary labels
-      map['dt day 2020-02-28..2020-02-29_Oracle'] = '#82643: the inclusive upper bound of a date column becomes ' +
-         'the java.sql.Date of the last day (<= its midnight), pushed it leaves out the Oracle DATE rows of that day ' +
-         'with a time; in memory they are kept'
-      // rangeNumbers: the ticks and bounds of a number slider are doubles
-      String big = '#82645: number slider bounds are doubles; 2^53+1 / 2^53+3 compare as the double next to them ' +
-         '(in memory except on Oracle, pushed on MySQL, PostgreSQL, SQL Server)'
-      (all - 'Oracle').each { db ->
-         ['big number 9007199254740990..9007199254740992', 'big number 9007199254740994->9007199254740996'].each {
-            map[it + '_' + db] = big
-         }
+      // (#82639, #82640, #82643, #82645 are fixed in community aa77dc496d: their entries were removed)
+
+      // selAgg: keys "<group|count>:<item>_<db>" and "<column> <formula>_<db>"
+      def put = { String reason, List<String> dbs, List<String> keys ->
+         dbs.each { db -> keys.each { map[it + '_' + db] = reason } }
       }
+      String grouping = 'grouped in the database, the groups follow its case and trailing-blank rules; in memory ' +
+         'case is ignored and trailing blanks kept (database rule, #82382)'
+      put(grouping, ['Oracle', 'PostgreSQL', 'Derby', 'DB2'], ["group:'ABC'", "count:'1'"])
+      put(grouping, ['Derby', 'DB2', 'SQLServer'], ["group:'abc '"])
+      put(grouping, ['Oracle', 'PostgreSQL', 'SQLServer'], ["group:'abc'", "count:'1'", "count:'3'"])
+      put(grouping, ['Oracle', 'PostgreSQL'], ["count:'2'"])
+      put(grouping, ['SQLServer'], ["count:'4'"])
+      put(grouping + '; on Informix the selection on the grouped rows runs in memory (#82642), where \'ABC\' ' +
+          'also matches the group abc', ['Informix'], ["group:'ABC'", "group:'abc'", "group:'abc '", "count:'1'"])
+      String aggItem = '#82976: the item of an aggregated column is a double; a sum above 2^53 or an average ' +
+         'with more digits does not equal the aggregate, so selecting it keeps no row'
+      put(aggItem, all, ['big sum'])
+      put(aggItem, ['Oracle', 'MySQL'], ['big average', 'int average', 'dec average'])
+      put(aggItem, ['DB2'], ['dec average'])
+      put('#82976: on PostgreSQL the pushed query of a selection on an aggregated number column fails (only the ' +
+          'REAL sum, a Float item, works)', ['PostgreSQL'], ['int sum', 'int average', 'dec sum', 'dec average',
+                                                          'rl average', 'big average'])
+      map['big average_MySQL'] += '; the pushed average itself is read wrongly (#82977)'
+
+      // compositeSlider: keys "composite <first>..<last>_<db>"
+      put("#82974: the tick of a row whose first value is '' loses its separator, so a range ending on it " +
+          'fails (IllegalArgumentException)', all - 'Oracle', ['composite 25..6', 'composite 6..5'])
+      String order = '#82975: the ticks are ordered ignoring case, the pushed range compares with the database ' +
+         'collation'
+      put(order, ['Oracle', 'Derby', 'DB2'], [5, 1, 2, 3, 11, 10].collect { 'composite ' + it + '..' +
+         [5: 8, 1: 3, 2: 4, 3: 11, 11: 9, 10: 10][it] })
+      put(order, ['Oracle'], ['composite 12..9'])
+      put(order, ['PostgreSQL'], ['composite 5..8', 'composite 1..3', 'composite 2..4', 'composite 3..11',
+                                  'composite 11..9'])
+      put(order, ['MySQL'], ['composite 5..8'])
+
+      // chartDate: keys "chart:<chart>_<db>"
+      put('#82200: Week of Year pushed is the database\'s own week function (Oracle WW, PostgreSQL ISO week, ' +
+          'MySQL week()+1, SQL Server / DB2 week 53 at the end of December), in memory Sunday-based weeks',
+          ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'], ['chart:ts weekOfYear'])
+      put('#82978: Derby hour_part maps a NULL date to 0, so pushed the NULL rows are counted in hour 0',
+          ['Derby'], ['chart:ts hourOfDay'])
+      put('database rule: DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in #76921, ' +
+          'rejected); in memory the average is a double (ranked charts are computed in memory on DB2)', ['DB2'],
+          ['year', 'quarter', 'month', 'week', 'day', 'hour', 'quarterOfYear', 'monthOfYear', 'weekOfYear',
+           'dayOfMonth', 'dayOfWeek', 'hourOfDay'].collect { 'chart:ts ' + it } +
+          ['month', 'day', 'dayOfWeek'].collect { 'chart:dt ' + it })
+
+      // mixedMerge: keys "mixed:<scenario>_<db>"
+      put(cs, ['Oracle', 'PostgreSQL'], ['mixed:vs abc'])
+      put(cs + '; ' + trail, ['Derby', 'DB2'], ['mixed:vs abc'])
+      put('SQL Server ignores case and trailing blanks in = (database rule)', ['SQLServer'], ['mixed:vs abc'])
+      put('split: VS = abc in SQL (' + cs + ', and trailing blanks on Derby, DB2), E = abc in memory; the rows ' +
+          'are those both keep', ['Oracle', 'PostgreSQL', 'Derby', 'DB2'], ['mixed:both abc'])
       return map
    }
 
@@ -236,9 +301,9 @@ class VSSelPair_Spec extends Specification {
 
    /**
     * Number range slider ranges, as RANGES (the ticks are matched by their whole label, the first one that
-    * matches). Ticks of a number slider are doubles: INT (pairNumbers1 intEq) every 2 from -6, DEC (DECIMAL(12,4),
-    * decEq) and RL (REAL, pairNumbers2 rlEq) every 1, BIG (BIGINT, bigEq) 2^53-2, 2^53, 2^53, 2^53+2, 2^53+4,
-    * 2^53+4: doubles cannot hold the odd values. Data: INT 0, 0, -5, 7, 100, _, _, 7, 1, -1, 99; DEC 2.5, 2.5000,
+    * matches). Ticks: INT (pairNumbers1 intEq) every 2 from -6, DEC (DECIMAL(12,4), decEq) and RL (REAL,
+    * pairNumbers2 rlEq) every 1, BIG (BIGINT, bigEq) every 1 from 2^53-1 (long ticks since the fix of #82645; they
+    * were doubles that skip the odd values). Data: INT 0, 0, -5, 7, 100, _, _, 7, 1, -1, 99; DEC 2.5, 2.5000,
     * 0.1, -0.0001, _, 0, 1, 2.4999, 2.5001, -2.5; RL 0.1, 0.1, 0.15, 0.5, 1, -0.1, 2.718, _, 0, 0.3333333;
     * BIG 2^53, 2^53, 2^53+1, 2^53+2, 2^53+3 (products 1-5), 2^53-1 (11). Products left out (_) keep the ticks small.
     */
@@ -256,7 +321,7 @@ class VSSelPair_Spec extends Specification {
       ['dec', TimeInfo.NUMBER, false, '-3', '0', '(2) 4, 10', DEC_IDS],
       ['rl', TimeInfo.NUMBER, true, '0', '1', '(7) 1-5, 9, 10', RL_IDS],
       ['rl', TimeInfo.NUMBER, false, '-1', '0', '(1) 6', RL_IDS],
-      ['big', TimeInfo.NUMBER, true, '9007199254740990', P53, '(3) 1, 2, 11', BIG_IDS],
+      ['big', TimeInfo.NUMBER, true, '9007199254740991', P53, '(3) 1, 2, 11', BIG_IDS],
       ['big', TimeInfo.NUMBER, false, P53, '9007199254740994', '(3) 1-3', BIG_IDS],
       ['big', TimeInfo.NUMBER, false, '9007199254740994', '9007199254740996', '(2) 4, 5', BIG_IDS],
    ]
@@ -441,6 +506,577 @@ class VSSelPair_Spec extends Specification {
    }
 
    /**
+    * Number columns aggregated without groups: [column, sheet, table, products, formula]. The products leave out
+    * the values whose sum overflows (as in NUMBER_RANGES).
+    */
+   static final List<List> AGG_NUMBERS = [
+      ['int', 'pairNumbers1_', 'intEq_', INT_IDS], ['dec', 'pairNumbers1_', 'decEq_', DEC_IDS],
+      ['rl', 'pairNumbers2_', 'rlEq_', RL_IDS], ['big', 'pairNumbers2_', 'bigEq_', BIG_IDS],
+   ].collectMany { r -> ['Sum', 'Average'].collect { r + [it] } }
+
+   def 'selAgg_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsSelAggStr_' + db, 'selAgg_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      // VS grouped, PRODUCT_ID counted: a list on the group column (SG) and one on the count (SA)
+      build(vt, 'pairStrings1_' + db, 'vsEq_' + db, 'vsSelAggStr_' + db, null, { TableAssembly t ->
+         aggregate(t, 1, 0, AggregateFormula.COUNT_ALL)
+      }) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         addList(vs, 'SG' + t, t, c)
+         addList(vs, 'SA' + t, t, cols.getAttribute(0))
+      }
+
+      ['SG': 'group', 'SA': 'count'].each { sel, kind ->
+         eachItem(vt, sel, kind, db, lines, problems) { key -> null }
+      }
+
+      // a number column summed and averaged without groups: the list has one item, the aggregate, and selecting
+      // it compares the aggregate with the value read back from it
+      AGG_NUMBERS.each { List r ->
+         String col = r[0]
+         // AggregateFormula is not loaded in a static initializer: it needs the server
+         AggregateFormula formula = r[4] == 'Sum' ? AggregateFormula.SUM : AggregateFormula.AVG
+         String kind = col + ' ' + formula.getFormulaName().toLowerCase()
+         String name = 'vsSelAgg' + col.capitalize() + formula.getFormulaName() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, r[1] + db, r[2] + db, name, r[3], { TableAssembly t ->
+            aggregate(t, -1, 1, formula)
+         }) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            addList(vs, 'SA' + t, t, cols.getAttribute(cols.getAttributeCount() - 1))
+         }
+
+         selectOnly(vt, 'SA', kind, db, lines, problems)
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Composite slider ranges on (VS, PRODUCT_ID) of DB/pairStrings1_&lt;db&gt; vsEq: [first product, last product].
+    * Each tick is one product; the ticks are found by their product (the value after the last "::"). A user
+    * expects the products of the ticks from the first to the last one, in the order the slider shows them.
+    */
+   static final List<List<Integer>> COMPOSITE_RANGES = [
+      [12, 13],   // NULL only
+      [25, 6],    // the last NULL to ''
+      [6, 5],     // '' to ' abc'
+      [5, 8],     // ' abc' .. a_c
+      [1, 3],     // abc,1 .. ABC,3: the slider orders ignoring case, a database may not
+      [2, 4],     // abc,2 .. 'abc ',4: trailing blank
+      [3, 11],    // ABC .. abd
+      [11, 9],    // abd .. O'Brien over the text 'null'
+      [10, 10],   // the text 'null' alone (viewer: two ticks at least, so with the next one)
+      [12, 9],    // all
+   ]
+
+   def 'compositeSlider_#db' () {
+      String name = 'vsCompositeSlider_' + db
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'compositeSlider_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+      build(vt, 'pairStrings1_' + db, 'vsEq_' + db, name) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         TimeSliderVSAssembly slider = new TimeSliderVSAssembly(vs, 'RC' + t)
+         slider.setTableName(t)
+         CompositeTimeInfo info = new CompositeTimeInfo()
+         info.setDataRefs([c, cols.getAttribute(0)] as DataRef[])
+         slider.setTimeInfo(info)
+         // as the binding dialog does; otherwise the saved slider is read back with a single time info
+         ((TimeSliderVSAssemblyInfo) slider.getInfo()).setComposite(true)
+         vs.addAssembly(slider)
+      }
+
+      vt.initVS(null)
+      ViewsheetSandbox box = sandbox(vt)
+      box.resetAll(new ChangedAssemblyList())
+      Map<String, List<SelectionValue>> ticks = ['P', 'M'].collectEntries { t ->
+         TimeSliderVSAssembly s = (TimeSliderVSAssembly) box.getViewsheet().getAssembly('RC' + t)
+         [(t): (s.getSelectionList()?.getSelectionValues() ?: new SelectionValue[0]) as List]
+      }
+      ticks.each { t, list -> lines << 'ticks ' + t + ': ' + list.collect { "'" + it.getValue() + "'" }.join(', ') }
+      def product = { SelectionValue v -> v.getValue().replaceAll(/^.*::/, '') as int }
+
+      COMPOSITE_RANGES.each { List<Integer> r ->
+         String label = 'composite ' + r[0] + '..' + r[1]
+         int first = ticks.P.findIndexOf { product(it) == r[0] }
+         int last = r[0] == r[1] ? first + 1 : ticks.P.findIndexOf { product(it) == r[1] }
+         String expected = first < 0 || last <= first ? null :
+            idList(ticks.P[first..last].collect { product(it) })
+         vt.initVS(null)
+         List<String> got = ['P', 'M'].collect { t ->
+            int s = ticks[t].findIndexOf { product(it) == r[0] }
+            int e = r[0] == r[1] ? s + 1 : ticks[t].findIndexOf { product(it) == r[1] }
+
+            if(s < 0 || e <= s) {
+               return 'no range (' + s + ', ' + e + ')'
+            }
+
+            try {
+               ApplySelectionListEvent event = new ApplySelectionListEvent()
+               event.setType(ApplySelectionListEvent.Type.APPLY)
+               event.setSelectStart(s)
+               event.setSelectEnd(e)
+               vt.viewsheetResource.applySelection('RC' + t, event, vt.principal)
+               return null
+            }
+            catch(Exception ex) {
+               return 'error ' + ex.getClass().getSimpleName() + ': ' + ex.getMessage()
+            }
+         }
+
+         box = sandbox(vt)
+         String a = got[0] ?: ids(box.getVSTableLens('TP', false))
+         String b = got[1] ?: ids(box.getVSTableLens('TM', false))
+         String path = plan(box, 'P')
+
+         if(plan(box, 'M') != 'memory') {
+            problems << label + ': M is not computed in memory (' + plan(box, 'M') + ')'
+         }
+
+         lines << judge(String.format('%-18s %-6s', label, path), label + '_' + db, a, b, expected, problems)
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Two selection lists on one table: SV on VS (mergeable) and SE on E, a viewsheet calculated field
+    * field['VS'] (a script, never mergeable): [name, VS items, E items], items as shown in summary.txt of selNull.
+    * Conditions joined by AND only are split (PreAssetQuery.mergeWhere): the mergeable ones go to SQL and the
+    * others are evaluated in memory (with an OR the whole list stays in memory; not sampled: the NULL item that
+    * gives an OR is incompatible once the other list selects a text, and an incompatible item adds no condition).
+    */
+   static final List<List> MIXED = [
+      ['vs abc', ["'abc'"], []],
+      ['e abc', [], ["'abc'"]],
+      ['both abc', ["'abc'"], ["'abc'"]],
+      ['both abd', ["'abd'"], ["'abd'"]],
+   ]
+
+   def 'mixedMerge_#db' () {
+      String name = 'vsMixedMerge_' + db
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'mixedMerge_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+      build(vt, 'pairStrings1_' + db, 'vsEq_' + db, name) { Viewsheet vs, String t, DataRef c ->
+         CalculateRef calc = new CalculateRef(true)
+         ExpressionRef expr = new ExpressionRef(null, 'E')
+         expr.setExpression("field['VS']")
+         calc.setDataRef(expr)
+         calc.setDataType(XSchema.STRING)
+         calc.setSQL(false)
+         vs.addCalcField(t, calc)
+         addList(vs, 'SV' + t, t, c)
+         addList(vs, 'SE' + t, t, new ColumnRef(new AttributeRef(null, 'E')))
+      }
+
+      MIXED.each { List r ->
+         String label = r[0]
+         vt.initVS(null)
+         ViewsheetSandbox box = sandbox(vt)
+         Map<String, Map<String, SelectionValue>> all = ['SVP', 'SEP', 'SVM', 'SEM'].collectEntries {
+            [(it): items(box, it)]
+         }
+         vt.initVS(null)
+
+         // a side without one of the items is not selected
+         List<String> missing = ['P', 'M'].collect { t ->
+            List<String> lost = []
+            [SV: r[1], SE: r[2]].each { sel, List<String> keys ->
+               keys.findAll { !all[sel + t][it] }.each { lost << sel + ' ' + it }
+            }
+
+            if(lost) {
+               return 'no item ' + lost.join(', ')
+            }
+
+            // one click per item, as in the viewer
+            [SV: r[1], SE: r[2]].each { sel, List<String> keys ->
+               keys.each { k -> select(vt, sel + t, all[sel + t][k]) }
+            }
+
+            return null
+         }
+
+         box = sandbox(vt)
+         String a = missing[0] ?: ids(box.getVSTableLens('TP', false))
+         String b = missing[1] ?: ids(box.getVSTableLens('TM', false))
+         String path = plan(box, 'P')
+
+         if(plan(box, 'M') != 'memory') {
+            problems << label + ': M is not computed in memory (' + plan(box, 'M') + ')'
+         }
+
+         lines << judge(String.format('%-20s %-6s', label, path), 'mixed:' + label + '_' + db, a, b, null,
+                        problems)
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Charts (vsChartDate): name -> [table, date level of the dimension (null: no dimension), ranking
+    * [option, n, others] or null, expected rows]. Each chart shows Count, Sum and Average of PRODUCT_ID (of INT for
+    * "int all") by the dimension; a row is "group|count|sum|average", the average rounded to 3 decimals (the
+    * databases return 4 to 16 digits). Tables: ts = tsEq of DB/pairDates1_&lt;db&gt; (data in RANGES; NULL for
+    * products 12-25), dt = dtEq (DATE, a time of day on Oracle), int = intEq of DB/pairNumbers1_&lt;db&gt;
+    * restricted to products 4, 5, 6, 8, 11 (7, 100, 2147483647, 7, 99: the sum is above 2^31). Week of year and
+    * day of week count from Sunday (week.start unset), a week of year is the week that holds the day (US rule, as
+    * in memory). The expected rows were derived from the data.
+    */
+   static final Map<String, List> CHARTS = [
+      'ts year': ['ts', XConstants.YEAR_DATE_GROUP, null, '1999-01-01 00:00|1|9|9, 2019-01-01 00:00|1|7|7, 2020-01-01 00:00|8|42|5.25, 2021-01-01 00:00|1|8|8, null|14|259|18.5'],
+      'ts quarter': ['ts', XConstants.QUARTER_DATE_GROUP, null, '1999-10-01 00:00|1|9|9, 2019-10-01 00:00|1|7|7, 2020-01-01 00:00|8|42|5.25, 2021-01-01 00:00|1|8|8, null|14|259|18.5'],
+      'ts month': ['ts', XConstants.MONTH_DATE_GROUP, null, '1999-12-01 00:00|1|9|9, 2019-12-01 00:00|1|7|7, 2020-02-01 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, 2021-01-01 00:00|1|8|8, null|14|259|18.5'],
+      'ts week': ['ts', XConstants.WEEK_DATE_GROUP, null, '1999-12-26 00:00|1|9|9, 2019-12-29 00:00|1|7|7, 2020-02-23 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, 2020-12-27 00:00|1|8|8, null|14|259|18.5'],
+      'ts day': ['ts', XConstants.DAY_DATE_GROUP, null, '1999-12-31 00:00|1|9|9, 2019-12-31 00:00|1|7|7, 2020-02-28 00:00|1|10|10, 2020-02-29 00:00|4|10|2.5, 2020-03-01 00:00|3|22|7.333, 2021-01-01 00:00|1|8|8, null|14|259|18.5'],
+      'ts hour': ['ts', XConstants.HOUR_DATE_GROUP, null, '1999-12-31 23:00|1|9|9, 2019-12-31 23:00|1|7|7, 2020-02-28 12:00|1|10|10, 2020-02-29 00:00|2|3|1.5, 2020-02-29 13:00|1|3|3, 2020-02-29 23:00|1|4|4, 2020-03-01 00:00|2|11|5.5, 2020-03-01 13:00|1|11|11, 2021-01-01 12:00|1|8|8, null|14|259|18.5'],
+      'ts quarterOfYear': ['ts', XConstants.QUARTER_OF_YEAR_DATE_GROUP, null, '1|9|50|5.556, 4|2|16|8, null|14|259|18.5'],
+      'ts monthOfYear': ['ts', XConstants.MONTH_OF_YEAR_DATE_GROUP, null, '12|2|16|8, 1|1|8|8, 2|5|20|4, 3|3|22|7.333, null|14|259|18.5'],
+      'ts weekOfYear': ['ts', XConstants.WEEK_OF_YEAR_DATE_GROUP, null, '10|3|22|7.333, 1|3|24|8, 9|5|20|4, null|14|259|18.5'],
+      'ts dayOfMonth': ['ts', XConstants.DAY_OF_MONTH_DATE_GROUP, null, '1|4|30|7.5, 28|1|10|10, 29|4|10|2.5, 31|2|16|8, null|14|259|18.5'],
+      'ts dayOfWeek': ['ts', XConstants.DAY_OF_WEEK_DATE_GROUP, null, '1|3|22|7.333, 3|1|7|7, 6|3|27|9, 7|4|10|2.5, null|14|259|18.5'],
+      'ts hourOfDay': ['ts', XConstants.HOUR_OF_DAY_DATE_GROUP, null, '0|4|14|3.5, 12|2|18|9, 13|2|14|7, 23|3|20|6.667, null|14|259|18.5'],
+      // Month ranked by Count: NULL (14) is the largest group; three months tie at 1 (top 4 keeps the first)
+      'ts month top 3 others': ['ts', XConstants.MONTH_DATE_GROUP, [XCondition.TOP_N, 3, true], '2020-02-01 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, Others|3|24|8, null|14|259|18.5'],
+      'ts month top 4 others': ['ts', XConstants.MONTH_DATE_GROUP, [XCondition.TOP_N, 4, true], '1999-12-01 00:00|1|9|9, 2020-02-01 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, Others|2|15|7.5, null|14|259|18.5'],
+      'ts month top 4': ['ts', XConstants.MONTH_DATE_GROUP, [XCondition.TOP_N, 4, false], '1999-12-01 00:00|1|9|9, 2020-02-01 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, null|14|259|18.5'],
+      'ts month bottom 2 others': ['ts', XConstants.MONTH_DATE_GROUP, [XCondition.BOTTOM_N, 2, true], '1999-12-01 00:00|1|9|9, 2019-12-01 00:00|1|7|7, Others|23|309|13.435'],
+      'dt month': ['dt', XConstants.MONTH_DATE_GROUP, null, '1999-12-01 00:00|1|7|7, 2019-12-01 00:00|1|5|5, 2020-02-01 00:00|5|23|4.6, 2020-03-01 00:00|2|14|7, 2020-12-01 00:00|1|11|11, 2021-01-01 00:00|1|6|6, null|14|259|18.5'],
+      'dt day': ['dt', XConstants.DAY_DATE_GROUP, null, '1999-12-31 00:00|1|7|7, 2019-12-31 00:00|1|5|5, 2020-02-28 00:00|1|8|8, 2020-02-29 00:00|4|15|3.75, 2020-03-01 00:00|2|14|7, 2020-12-31 00:00|1|11|11, 2021-01-01 00:00|1|6|6, null|14|259|18.5'],
+      'dt dayOfWeek': ['dt', XConstants.DAY_OF_WEEK_DATE_GROUP, null, '1|2|14|7, 3|1|5|5, 5|1|11|11, 6|3|21|7, 7|4|15|3.75, null|14|259|18.5'],
+      'int all': ['int', null, null, '5|2147483860|429496772'],
+   ]
+
+   static final Map<String, List> CHART_TABLES = [ts: ['pairDates1_', 'tsEq_', null],
+                                                  dt: ['pairDates1_', 'dtEq_', null],
+                                                  int: ['pairNumbers1_', 'intEq_', [4, 5, 6, 8, 11]]]
+
+   def 'chartDate_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsChartDateTs_' + db, 'chartDate_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      CHART_TABLES.each { String tkey, List src ->
+         Map<String, List> charts = CHARTS.findAll { it.value[0] == tkey }
+         String name = 'vsChartDate' + tkey.capitalize() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, src[0] + db, src[1] + db, name, src[2], null) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            String id = cols.getAttribute(0).getName()
+            charts.eachWithIndex { e, i -> addChart(vs, 'C' + i + t, t, c, id, e.value) }
+         }
+
+         vt.initVS(null)
+         ViewsheetSandbox box = sandbox(vt)
+         charts.eachWithIndex { e, i ->
+            List<String> got = ['P', 'M'].collect { t ->
+               try {
+                  return chartRows((DataSet) box.getData('C' + i + t))
+               }
+               catch(Exception ex) {
+                  return 'error ' + ex.getMessage()
+               }
+            }
+
+            String path = chartPath(box, 'C' + i + 'P')
+
+            if(chartPath(box, 'C' + i + 'M') != 'memory') {
+               problems << e.key + ': M is not computed in memory (' + chartPath(box, 'C' + i + 'M') + ')'
+            }
+
+            lines << judge(String.format('%-26s %-8s', e.key, path), 'chart:' + e.key + '_' + db, got[0], got[1],
+                           e.value[3], problems)
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * A chart on table tname: the dimension dim at the date level of spec[1] (none when null), ranked by spec[2],
+    * and Count(id), Sum, Average of id (of dim when there is no dimension).
+    */
+   private static void addChart(Viewsheet vs, String name, String tname, DataRef dim, String id, List spec) {
+      ChartVSAssembly chart = new ChartVSAssembly(vs, name)
+      chart.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, tname))
+      VSChartInfo info = chart.getVSChartInfo()
+      String measure = dim.getName()
+
+      if(spec[1] != null) {
+         measure = id
+         VSChartDimensionRef ref = new VSChartDimensionRef((DataRef) dim.clone())
+         ref.setGroupColumnValue(dim.getName())
+         ref.setDateLevelValue(spec[1] + '')
+
+         if(spec[2] != null) {
+            ref.setRankingOptionValue(spec[2][0] + '')
+            ref.setRankingNValue(spec[2][1] + '')
+            ref.setRankingColValue('Count(' + id + ')')
+            ref.setGroupOthersValue(String.valueOf(spec[2][2]))
+         }
+
+         info.addXField(ref)
+      }
+
+      ['Count', 'Sum', 'Average'].each { f ->
+         VSChartAggregateRef agg = new VSChartAggregateRef()
+         agg.setColumnValue(f == 'Count' ? id : measure)
+         agg.setFormulaValue(f)
+         info.addYField(agg)
+      }
+
+      vs.addAssembly(chart)
+   }
+
+   /**
+    * the rows of a chart, sorted: dates as yyyy-MM-dd HH:mm, the last column (the average) rounded to 3 decimals
+    */
+   private static String chartRows(DataSet data) {
+      List<String> out = []
+
+      for(int r = 0; r < data.getRowCount(); r++) {
+         out << (0..<data.getColCount()).collect { c ->
+            Object v = data.getData(c, r)
+
+            if(v instanceof Date) {
+               return new SimpleDateFormat('yyyy-MM-dd HH:mm').format((Date) v)
+            }
+
+            if(v instanceof Number && c == data.getColCount() - 1) {
+               v = new BigDecimal(v.toString()).setScale(3, RoundingMode.HALF_UP)
+            }
+
+            return v instanceof Number ? number(v) : v
+         }.join('|')
+      }
+
+      return out.sort().join(', ')
+   }
+
+   /**
+    * where a chart's query runs: "sql" when its table (grouped by the chart) is one SQL; "sql+mem" when only the
+    * table under its mirror is and it groups (the GROUP BY is pushed, ranking and Others in memory); "rows" when
+    * the table under the mirror is pushed without grouping (the rows are read with SQL and grouped in memory, as
+    * for a ranked chart); otherwise "memory"
+    */
+   private static String chartPath(ViewsheetSandbox box, String name) {
+      AssetQuerySandbox aq = box.getAssetQuerySandbox()
+      TableAssembly table = new ChartVSAQuery(box, name, false).getTableAssembly(false)
+      def merged = { TableAssembly t ->
+         AssetQuery.createAssetQuery((TableAssembly) t.clone(), AssetQuerySandbox.RUNTIME_MODE, aq, false, -1L,
+                                     true, false).isQueryMergeable(false)
+      }
+
+      if(merged(table)) {
+         return 'sql'
+      }
+
+      TableAssembly base = table instanceof MirrorTableAssembly ? ((MirrorTableAssembly) table).getTableAssembly() :
+         null
+
+      if(base == null || !merged(base)) {
+         return 'memory'
+      }
+
+      return base.getAggregateInfo().isEmpty() ? 'rows' : 'sql+mem'
+   }
+
+   /**
+    * Group a table by its column group (-1: no group) and aggregate its column agg with formula; the other
+    * columns are left out of the table.
+    */
+   private static void aggregate(TableAssembly t, int group, int agg, AggregateFormula formula) {
+      ColumnSelection cols = t.getColumnSelection(false)
+      AggregateInfo ainfo = new AggregateInfo()
+
+      if(group >= 0) {
+         ainfo.addGroup(new GroupRef(cols.getAttribute(group)))
+      }
+
+      ainfo.addAggregate(new AggregateRef(cols.getAttribute(agg), formula))
+      t.setAggregateInfo(ainfo)
+      t.setAggregate(true)
+      t.resetColumnSelection()
+   }
+
+   private static void addList(Viewsheet vs, String name, String tname, DataRef col) {
+      SelectionListVSAssembly list = new SelectionListVSAssembly(vs, name)
+      list.setTableName(tname)
+      list.setDataRef(col)
+      vs.addAssembly(list)
+   }
+
+   /**
+    * Select each item of the selection lists &lt;sel&gt;P and &lt;sel&gt;M in turn (the items of both, by their
+    * shown value) and judge the rows of TP and TM (rows()); expected gives the expected rows of an item, or null.
+    * The ALLOWED key is "&lt;kind&gt;:&lt;item&gt;_&lt;db&gt;".
+    */
+   private static void eachItem(ViewsheetTest vt, String sel, String kind, String db, List<String> lines,
+                                List<String> problems, Closure<String> expected)
+   {
+      vt.initVS(null)
+      ViewsheetSandbox box = sandbox(vt)
+      Map<String, SelectionValue> pItems = items(box, sel + 'P')
+      Map<String, SelectionValue> mItems = items(box, sel + 'M')
+      lines << kind + ' P: ' + pItems.keySet().join(', ')
+      lines << kind + ' M: ' + mItems.keySet().join(', ')
+
+      ((pItems.keySet() as List<String>) + (mItems.keySet() as List<String>)).unique().each { String key ->
+         vt.initVS(null)
+         ['P', 'M'].each { t ->
+            Map<String, SelectionValue> its = t == 'P' ? pItems : mItems
+
+            if(its[key]) {
+               select(vt, sel + t, its[key])
+            }
+         }
+
+         box = sandbox(vt)
+         String a = pItems[key] ? rowsOf(box, 'TP') : 'no item'
+         String b = mItems[key] ? rowsOf(box, 'TM') : 'no item'
+         String path = pItems[key] ? plan(box, 'P') : ''
+         String mPath = mItems[key] ? plan(box, 'M') : 'memory'
+
+         if(mPath != 'memory') {
+            problems << kind + ' ' + key + ': M is not computed in memory (' + mPath + ')'
+         }
+
+         lines << judge(String.format('%-10s %-12s %-6s', kind, key, path), kind + ':' + key + '_' + db, a, b,
+                        expected(key), problems)
+      }
+   }
+
+   /**
+    * Select the only item of &lt;sel&gt;P and of &lt;sel&gt;M (an aggregate without groups: the pushed and in-memory
+    * aggregates may differ, see the ws pairs) and check that each side then still has its one row, the selected
+    * value. The ALLOWED key is "&lt;kind&gt;_&lt;db&gt;".
+    */
+   private static void selectOnly(ViewsheetTest vt, String sel, String kind, String db, List<String> lines,
+                                  List<String> problems)
+   {
+      vt.initVS(null)
+      ViewsheetSandbox box = sandbox(vt)
+      Map<String, SelectionValue> pItems = items(box, sel + 'P')
+      Map<String, SelectionValue> mItems = items(box, sel + 'M')
+      assert pItems.size() == 1 && mItems.size() == 1: kind + ': one item expected: ' + pItems.keySet() + ', ' +
+         mItems.keySet()
+      select(vt, sel + 'P', pItems.values()[0])
+      select(vt, sel + 'M', mItems.values()[0])
+      box = sandbox(vt)
+      List<String> got = ['TP', 'TM'].collect { rowsOf(box, it) }
+      List<String> want = [pItems, mItems].collect { '(1) ' + number(it.values()[0].getValue()) }
+      String path = plan(box, 'P')
+
+      if(plan(box, 'M') != 'memory') {
+         problems << kind + ': M is not computed in memory (' + plan(box, 'M') + ')'
+      }
+
+      String id = kind + '_' + db
+      String reason = ALLOWED[id]
+      String line = String.format('%-12s %-6s', kind, path) + ' P ' + pItems.keySet()[0] + ' -> ' + got[0] +
+         ', M ' + mItems.keySet()[0] + ' -> ' + got[1]
+      boolean off = got != want
+
+      if(off) {
+         line += ' | expected the selected value | ' + (reason ?: 'NOT ALLOWED')
+
+         if(reason == null) {
+            problems << id + ': selecting the aggregate gives ' + got + ', expected ' + want
+         }
+      }
+      else if(reason != null) {
+         problems << id + ': allowed to differ (' + reason + '), but each side selects its value'
+      }
+
+      lines << line
+   }
+
+   /**
+    * a number without trailing zeros (2.5000 as 2.5), in plain notation; other values as they are
+    */
+   private static String number(Object v) {
+      if(v instanceof Number || v instanceof String && v ==~ /-?[0-9.]+(E-?[0-9]+)?/) {
+         return new BigDecimal(v.toString()).stripTrailingZeros().toPlainString()
+      }
+
+      return v as String
+   }
+
+   /**
+    * rows() of a table assembly, or "error" when its query fails
+    */
+   private static String rowsOf(ViewsheetSandbox box, String name) {
+      try {
+         return rows(box.getVSTableLens(name, false))
+      }
+      catch(Exception ex) {
+         return 'error ' + ex.getMessage()
+      }
+   }
+
+   /**
+    * the data rows, each its cells joined by '|', sorted: "(2) 3|abc, 1|ABC"; a number is shown without trailing
+    * zeros (2.5000 as 2.5)
+    */
+   private static String rows(TableLens lens) {
+      List<String> out = []
+
+      for(int r = lens.getHeaderRowCount(); lens.moreRows(r); r++) {
+         out << (0..<lens.getColCount()).collect { c ->
+            Object v = lens.getObject(r, c)
+            v instanceof Number ? number(v) : v
+         }.join('|')
+      }
+
+      return '(' + out.size() + ') ' + out.sort().join(', ')
+   }
+
+   /**
     * Select the ticks from the first one whose label starts with first to the last one whose label starts with
     * last (with exact, the first ticks whose labels are first and last), as dragging the slider does
     * (selectStart / selectEnd of the viewer's event).
@@ -522,6 +1158,17 @@ class VSSelPair_Spec extends Specification {
    private static void build(ViewsheetTest vt, String sheet, String tableName, String name, List<Integer> ids,
                              Closure addSelections)
    {
+      build(vt, sheet, tableName, name, ids, null, addSelections)
+   }
+
+   /**
+    * @param shape when not null, called with P and with M (after M is made) to change them, e.g. to aggregate
+    * @param addSelections called with (vs, table name, second column), or with a fourth parameter, the viewsheet
+    * columns of the table
+    */
+   private static void build(ViewsheetTest vt, String sheet, String tableName, String name, List<Integer> ids,
+                             Closure shape, Closure addSelections)
+   {
       def repository = AssetUtil.getAssetRepository(false)
       Worksheet src = (Worksheet) repository.getSheet(
          AssetEntry.createAssetEntry('1^2^__NULL__^DB/' + sheet + ORG), vt.principal, false, AssetContent.ALL)
@@ -552,6 +1199,11 @@ class VSSelPair_Spec extends Specification {
       MirrorTableAssembly m = new MirrorTableAssembly(ws, 'M', null, false, b)
       m.setSQLMergeable(false)
       ws.addAssembly(m)
+
+      if(shape != null) {
+         [p, m].each { shape(it) }
+      }
+
       AssetEntry wsEntry = AssetEntry.createAssetEntry('1^2^__NULL__^DB/' + name + ORG)
       repository.setSheet(wsEntry, ws, vt.principal, true)
 
@@ -567,7 +1219,14 @@ class VSSelPair_Spec extends Specification {
          tv.setSourceInfo(sinfo)
          tv.setColumnSelection(columns)
          vs.addAssembly(tv)
-         addSelections(vs, tname, columns.getAttribute(1))
+
+         if(addSelections.getMaximumNumberOfParameters() == 4) {
+            // an aggregate without groups has one column
+            addSelections(vs, tname, columns.getAttributeCount() > 1 ? columns.getAttribute(1) : null, columns)
+         }
+         else {
+            addSelections(vs, tname, columns.getAttribute(1))
+         }
       }
 
       repository.setSheet(AssetEntry.createAssetEntry('1^128^__NULL__^' + name + ORG), vs, vt.principal, true)
@@ -635,6 +1294,14 @@ class VSSelPair_Spec extends Specification {
          ids << (v == null ? -1 : ((Number) v).intValue())
       }
 
+      return idList(ids)
+   }
+
+   /**
+    * the products, ranges shortened: "(4) 1, 2, 12-25"
+    */
+   private static String idList(List<Integer> list) {
+      List<Integer> ids = new ArrayList<>(list)
       ids.sort()
       List<String> out = []
       int i = 0
@@ -655,7 +1322,9 @@ class VSSelPair_Spec extends Specification {
 
    /**
     * where the selection of the runtime table runs: "sql" when the table goes to the database with the selection
-    * in its WHERE, otherwise "memory" (or the flags)
+    * in its WHERE; "split" when its source does but not all the conditions can, and they are joined by AND only
+    * (PreAssetQuery.mergeWhere puts the mergeable ones in the WHERE, the others are evaluated in memory);
+    * otherwise "memory"
     */
    private static String plan(ViewsheetSandbox box, String name) {
       AssetQuerySandbox aq = box.getAssetQuerySandbox()
@@ -672,6 +1341,17 @@ class VSSelPair_Spec extends Specification {
 
       boolean source = check { it.isSourceMergeable() }
       boolean where = source && check { it.isPreConditionListMergeable() }
-      return source && where ? 'sql' : !source ? 'memory' : 'source'
+
+      if(!source) {
+         return 'memory'
+      }
+
+      if(where) {
+         return 'sql'
+      }
+
+      ConditionList conds = check { it.getPreConditionList() }
+      boolean and = (0..<conds.getSize()).every { it % 2 == 0 || conds.getJunction(it) == JunctionOperator.AND }
+      return and ? 'split' : 'memory'
    }
 }
