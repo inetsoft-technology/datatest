@@ -865,6 +865,8 @@ class MVHit_RankingAndFilters_Spec extends Specification {
 
    @Issue('https://issues.inetsoft.com/issues/60645')
    @Issue('https://issues.inetsoft.com/issues/60746')
+   // RangeSlider1 (bk3) is bound to Year(ORDER_DATE): year labels (2017) with and without MV since
+   // #82591.
    def 'adhoc filter and drill filter'() {
       given:
       String asset_id = '1^128^__NULL__^hit mv/adhoc filter and drill filter'

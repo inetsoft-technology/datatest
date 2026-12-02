@@ -416,6 +416,9 @@ class TopMV_AggregateFormulas_Spec extends Specification {
       }
    }
 
+   // The selection on PAID makes the MV combine the sub-aggregates: wrong covariance with MV since
+   // #82375 (#83054); the golden files are the values without MV.
+   @Issue('https://issues.inetsoft.com/issues/83054')
    def 'unmerge-convariance'() {
       given:
       String asset_id = '1^128^__NULL__^topmv/unmerge-convariance'
@@ -433,6 +436,8 @@ class TopMV_AggregateFormulas_Spec extends Specification {
       }
    }
 
+   // As unmerge-convariance: correlation NULL with MV since #82375 (#83054).
+   @Issue('https://issues.inetsoft.com/issues/83054')
    def 'unmerge-correlation'() {
       given:
       String asset_id = '1^128^__NULL__^topmv/unmerge-correlation'

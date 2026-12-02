@@ -336,7 +336,8 @@ class WSMultiDB_Spec extends Specification {
       wstest = new WorksheetTest(caseName)
       wstest.exportMergePlan = true
       // real_: DISCOUNT as a single-precision float, one of 0.15: orders 12054, 12473, except DB2 pushed (REAL
-      // compared with a DOUBLE 0.15, no row; database rule). sumInt_: Sum of INTV = 2,000,000,000 per customer by
+      // compared with a DOUBLE 0.15, no row; database rule). real_PostgreSQL has no row since #82410 bound the Float as
+      // a decimal (#83055). sumInt_: Sum of INTV = 2,000,000,000 per customer by
       // STATE (NJ 1.2E10); pushed overflows on SQL Server, DB2, Derby (#82390, left out), in memory (sumIntMem_) on all.
       wstest.executeWS('1^2^__NULL__^DB/numericEdge', null, null)
 
