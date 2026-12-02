@@ -465,6 +465,29 @@ class MVHit_GroupAndAggregates_Spec extends Specification {
       }
    }
 
+   // every other freehand case of this module has no formula cell, so it runs on the quick path (temp
+   // crosstabs) or on detail columns. Here one header cell is a formula, which sends the whole table
+   // through the script path, reading the MV detail (Bug #82322, #82930 and #82941 were about that read).
+   // compareData checks the result against the baseline (golden mode, the default and the mode of the CI).
+   // That the MV gives the same as the database is checked by compareWithoutMV only with
+   // -Dmv.compare=nomv or both; in golden mode it does nothing.
+   def 'freehand-script1'() {
+      given:
+      String asset_id = '1^128^__NULL__^hit mv/freehand-script1'
+      mvtest = new MVTest(asset_id)
+
+      mvtest.executeVSWithoutMV(null, ['(Home)'] as String[], false, true)
+      mvtest.createMV(false)
+      mvtest.executeVS(null, ['(Home)'] as String[], false, true)
+
+      expect:
+      verifyAll {
+         mvtest.getMVHitInfo().containsAll(['Query2|TopMV'])
+         mvtest.compareData(false)
+         mvtest.compareWithoutMV()
+      }
+   }
+
    def 'freehand4'() {
       given:
       String asset_id = '1^128^__NULL__^hit mv/freehand4'
@@ -531,7 +554,7 @@ class MVHit_GroupAndAggregates_Spec extends Specification {
       verifyAll {
          mvtest.getMVHitInfo().containsAll('l1|TopMV')
          mvtest.compareData(false)
-         mvtest.compareWithoutMVExcept(['admin_RangeSlider1', 'admin_RangeSlider1_bk1'])
+         mvtest.compareWithoutMV()
       }
    }
 
