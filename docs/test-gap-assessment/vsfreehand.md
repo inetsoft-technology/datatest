@@ -184,7 +184,7 @@
 **2026-12-02 追加（结论）：**
 - **字符串分组值：** 12 个相似值（首尾空格、重音、emoji 等）两条路径一致；大小写 `a`/`A` 单独一例，两条路径不同，已报 #83010。
 - **转换后格式化文本：** 数字格式和改名的表头转换后保留；`checkConvert` 比的是原值，不含格式。
-- **MV：** `mv` 模块已有约 40 个 Freehand 对照（无公式单元格，只走快速路径）；补了 `hit mv/freehand-script1`（脚本路径命中 MV）。数据由基线校验（CI 的 golden 模式）；与不用 MV 的比对只在 `-Dmv.compare=nomv` 或 `both` 下运行（golden 模式下 `compareWithoutMV()` 什么也不做），本机用 `both` 跑过，一致。生成方法见 `datatest-gap/mv_freehand_script_gen.py`。
+- **MV：** `mv` 模块已有约 40 个 Freehand 对照（无公式单元格，只走快速路径）；补了 `hit mv/freehand-script1`（脚本路径命中 MV）。数据由基线校验（CI 的 golden 模式）；与不用 MV 的比对只在 `-Dmv.compare=nomv` 或 `both` 下运行（golden 模式下 `compareWithoutMV()` 什么也不做），本机用 `both` 跑过，一致。做法：复制 `hit mv/freehand1`，把表头文字单元格改成公式，在 `mvStorage.zip` 里加这个 vs 和它的索引、文件夹条目。
 - **VPM：** 补了 `VPM_Freehand_Spec`：`admin` 16 行，其他用户只有表头，隐藏列没有泄露；只有 `admin` 是真正的快速对脚本（16 行，两条路径一致），非 admin 因分组列被隐藏，快速路径建不出，两次都走脚本路径。带行条件的 VPM 没做。
 - **选择条件：** SEL1–SEL3（选分组列、选整数列、选日期值）两条路径一致、手算期望通过；选择树、范围滑块、日历没做。
 

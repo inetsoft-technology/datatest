@@ -26,7 +26,7 @@ import org.springframework.test.context.ContextConfiguration
  * VPM/VPM_VS_Assemblies has a Freehand table on the worksheet lm (group CITY, Sum of CUSTOMER_ID);
  * the VPM hides CITY and CUSTOMER_ID for everyone but admin. VPM/VPM_Freehand_Script1 is the same vs
  * with the sort of the group cell CITY set to original order, which sends the table through the
- * script path (see .claude/workflow-shared/datatest-gap/vpm_freehand_script_gen.py).
+ * script path.
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
