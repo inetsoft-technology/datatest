@@ -118,6 +118,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 
 - 不能 aoa，且有 post 条件、组合计或公式不能下推时，聚合不下推（:1435-1440）。
 - 总计、小计、Top N、Others 始终由 `CrossTabFilter` / `SummaryFilter` 在内存计算（:643-720）。下推时它们处理的是数据库算好的部分聚合；不下推时处理的是原始行。
+- **已确认**（`crosstabTotal`）：公式都能合并（Sum、Count、Max、Min）时，GROUP BY 下推，总计、Others 在内存补上；有 Average、Distinct Count、Median 又显示总计时只用 SQL 读行；Average 不显示总计时下推。M 一侧都在内存。在代码里建的交叉表按日期级别分组时，P、M 两边都按原始时间戳分组（未查明原因，图表的日期分组见 `chartDate`），所以交叉表样板用 INT 列做维度。
 
 **日期分组**：`uql/asset/DateRangeRef.getExpression`（:1040-1150）把分组级别映射到 `sqlhelper.xml` 里的函数。
 
@@ -132,7 +133,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | INT 求和溢出 | | **已确认无问题**：和超过 2^31 时 7 个库两边都正确 |
 | 其他日期级别 | | **已确认无问题**：年、季、月、周、日、时，季度、月份、月内第几天、星期几，TIMESTAMP 和 DATE（Oracle 带时分秒）两边都与期望一致 |
 | Top N 并列、Others | 图表的排名在内存（见上） | **已确认无问题**（图表）：Top 3、Top 4（三个月并列）、Bottom 2，带或不带 Others，两边一致；交叉表另见 vsCrosstabTotal |
-| 总计 | 对部分聚合再聚合与对原始行聚合 | 两边求和结果应该一致；avg、distinct count 的总计要看 aoa 的规则 |
+| 总计 | 对部分聚合再聚合与对原始行聚合 | **已确认无问题**：总计、小计、Top N + Others（含边界上的并列，保留排序在前的值）7 个库两边一致、与期望一致；不能合并的公式加总计时不下推，不会出现平均的平均。DB2 上整数列的平均取整（数据库规则） |
 | 计算字段、named group、表达式分组列 | 不可合并时整块回到内存 | 表达式列的 SQL 被当 JavaScript 执行（ws #82381、#75698） |
 
 ### 2.6 交互：brush、zoom、exclude、show details、钻取
@@ -237,12 +238,12 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | vsSelAgg（已完成：`VSSelPair_Spec.selAgg`、`compositeSlider`、`mixedMerge`） | 选择组件绑定聚合表（分组列、计数列，数值列的 Sum、Average）；组合 slider（含 NULL、`''`、大小写）；VS 列表与脚本计算字段列表同时选择 | 见 1“条件放到哪”、2.1 聚合列、2.3 组合 slider |
 | vsChartDate（已完成：`VSSelPair_Spec.chartDate`） | 图表按 12 个日期级别分组（TIMESTAMP、DATE），Top N 并列、Bottom N、Others，计数、求和、平均，INT 求和溢出；NULL 日期 | 见 2.5 |
 | vsBrush（已完成：`VSSelPair_Spec.brush`） | brush 按月、年内第几周、小时分组的点，DECIMAL、REAL 列上的点，Others 点，named group（含空值成员）；brush 后同表的表格；每个点的 show details | 见 2.6 |
-| vsCrosstabTotal | 交叉表 Top N + Others + 总计，aoa 与非 aoa | 总计、并列 |
+| vsCrosstabTotal（已完成：`VSSelPair_Spec.crosstabTotal`） | 交叉表 Top N + Others + 总计、小计，能合并与不能合并的公式，Top N 边界并列 | 见 2.5 |
 | vsInputVar | Combo、Radio、Text Input、Slider、Spinner 给变量，列为 DECIMAL、BIGINT、DATE；多选数组接 `one of` | 变量类型转换 |
 | vsDateCompare | 日期比较，TIMESTAMP 与 DATE 列 | 见 2.8；固定“今天”或只比较两边是否一致 |
 | vsMV | 在 vsSelNull、vsRangeTs 的数据上建 MV 抽查一次 | 用 MV 的结果与内存那一份一致 |
 
-vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum、vsSelAgg、vsChartDate、vsBrush 已完成。M 一侧（Merge SQL = false 的镜像）上，绑定的 ws 聚合表和图表自己的聚合都在内存执行（vsSelAgg、vsChartDate 确认）；图表的执行路径用 `ChartVSAQuery` 生成的表检查。接下来做 vsCrosstabTotal、vsExclude，最后做 vsInputVar、vsDateCompare、vsMV。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
+vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum、vsSelAgg、vsChartDate、vsBrush、vsCrosstabTotal 已完成。M 一侧（Merge SQL = false 的镜像）上，绑定的 ws 聚合表、图表和交叉表自己的聚合都在内存执行（vsSelAgg、vsChartDate、vsCrosstabTotal 确认）；图表的执行路径用 `ChartVSAQuery` 生成的表检查。接下来做 vsExclude，最后做 vsInputVar、vsDateCompare、vsMV。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
 
 **后续项**（风险与上面的样板相同，样板做完后再补）：
 
@@ -256,7 +257,6 @@ vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetRe
 
 ## 6. 待确认
 
-- 交叉表自己的聚合在 M 一侧是否也在内存执行（vsCrosstabTotal 验证；图表已由 vsChartDate 确认）。
 - Informix 上 viewsheet 的选择不下推，是否为预期行为（#82642，待开发答复）。
 - 推测的 bug：`VSAQuery:902`（named group 的 null 项）单点 brush 走不到，多点选择时再验证。
 - 日期比较依赖运行日期，是否需要开发提供注入“今天”的方式（ws.md 第 6 节已问过 `DateCondition` 的 Clock 注入）。

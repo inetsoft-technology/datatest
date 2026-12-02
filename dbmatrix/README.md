@@ -9,7 +9,7 @@
 | spec | 怎么建表 | 怎么判定 |
 |---|---|---|
 | `WSMultiDB_Spec`（29 个用例） | 每个库一组表 `<库>_<场景>`；多数场景配一张内存版 `<场景>Mem` / `NoSQL` / `Js`（条件或分组放在脚本表达式副本上，join、集合运算关闭合并） | 每张表一个基线，另有 `.plan.txt` 记录是否下推（`exportMergePlan`）；基线按 SQL 语义独立核对过，已知错误的结果保留现状并在用例注释里写 bug 号 |
-| `VSSelPair_Spec`（9 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；聚合用例在 P 和 M 上做同样的聚合；两边各有 selection list、selection tree、range slider（含组合值）、calendar 或图表，以及表格 | 用例逐项选中列表里的每一项、按区间拖动 slider、或在日历上选日期（走 viewer 的选择服务和日历服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
+| `VSSelPair_Spec`（10 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；聚合用例在 P 和 M 上做同样的聚合；两边各有 selection list、selection tree、range slider（含组合值）、calendar、图表或交叉表，以及表格 | 用例逐项选中列表里的每一项、按区间拖动 slider、或在日历上选日期（走 viewer 的选择服务和日历服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
 | `WSPair_Spec`（3 个用例 × 7 个库）、`WSPairDst_Spec`（1 个用例 × 7 个库，夏令时） | 每个条件两张表，行相同：`<条件>_<库>` 下推；`<条件>Mem_<库>` 把条件与永不为真的隐藏脚本列条件 OR 起来，整组留在内存 | 用例自己逐对比较：结果必须相同，除非在 `ALLOWED` 里写明原因（bug 号或数据库规则）；白名单里的条目不再有差异时也算失败。每个库一个 `summary.txt` 基线（每对保留的行、是否真的走 SQL） |
 
 ## 2. 用例 × 库
@@ -45,7 +45,7 @@
 | dialectTimestamps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | dialectTimes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | WSPair_Spec pairDates / pairNumbers / pairStrings，WSPairDst_Spec pairDst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 成对对照 |
-| VSSelPair_Spec selNull、rangeDates、rangeNumbers、calendar、selAgg、compositeSlider、mixedMerge、chartDate、brush | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓（只有内存） | vs 下推计划 |
+| VSSelPair_Spec selNull、rangeDates、rangeNumbers、calendar、selAgg、compositeSlider、mixedMerge、chartDate、brush、crosstabTotal | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓（只有内存） | vs 下推计划 |
 | clickhouseSamples | 只有 ClickHouse（`default.base_type`） |  |  |  |  |  |  | G8、G11 |
 | h2Samples | 只有 H2（数据源 Access，H2 自带的 ORDERS、CUSTOMERS） |  |  |  |  |  |  | G11 |
 
@@ -138,6 +138,7 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | mixedMerge | 两个 selection list：VS 和 vs 脚本计算字段 E（`field['VS']`） | 只选 VS、只选 E、两者同值（`MIXED`） | summary 的 split 表示可合并的条件下推、其余在内存（`PreAssetQuery.mergeWhere`） |
 | chartDate | 图表：TS 按年、季、月、周、日、时、季度、月份、年内第几周、月内第几天、星期几、小时分组；Month 的 Top 3、Top 4（并列）、Bottom 2，带或不带 Others；DT 按月、日、星期几；INT 求和（超过 2^31）、平均 | 计数、求和、平均 PRODUCT_ID（`CHARTS`，期望按数据推出） | 每组的值、NULL 组；summary 的路径：sql 一条 SQL，rows 用 SQL 读行、内存分组（排名图表、Derby 不下推的级别），memory 全在内存 |
 | brush | 图表（Month、WeekOfYear、HourOfDay、Month Top 3 带 Others、DEC、REAL、VS 的 named group：G = abc 和空值，H = ABC 和 abd）+ 同表的表格 | 逐点 brush（`VSChartBrushService`，`Count(...)^INDEX:<行>`）和 show details（`BRUSH_CHARTS`） | 每个点 brush 后表格的行、show details 的行，与按数据推出的期望比较；ALLOWED 可按整张图给出（`brush:<图>_<库>`），图里没有差异时条目算过时 |
+| crosstabTotal | 交叉表（`intEq`，产品 INT_IDS）：INT 行，Sum、Count、Average、Distinct Count、Max、Min、Median；Top 2 / Top 3（边界并列）+ Others；INT 小计加 PRODUCT_ID 内层；总计开或关（`CROSSTABS`） | 打开 viewsheet 读交叉表 | 两边的全部单元格；总计、小计、Others 行与期望比较；summary 的路径：sql 下推 GROUP BY（总计、Others 在内存），rows 只读行，memory 全在内存 |
 
 `ALLOWED` 中的差异（原因写在 `VSSelPair_Spec.allowed()`）：
 
@@ -158,6 +159,7 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | #83008 非整数点按 BETWEEN v±0.0001 brush，DB2 精确比较时选中相邻值 | brush dec（DB2） |
 | #83007 整数值点用 `=` 和字符串值，PostgreSQL 查询失败 | brush dec、rl（PostgreSQL） |
 | #83009 named group 的空值成员下推成 is null；#78887 / #82382 成员的大小写、尾部空格 | brush vs named group（7 个库） |
+| 数据库规则：DB2 上整数列的平均取整（同 #76921） | crosstabTotal average, no totals（DB2） |
 
 基线和上表对应 stylebi main community `aa77dc496d`（2026-12-02 构建）。#82639、#82640、#82643、#82645 在这个构建上已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
 

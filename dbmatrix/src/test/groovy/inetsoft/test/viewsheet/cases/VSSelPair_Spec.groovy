@@ -4,9 +4,11 @@ import inetsoft.graph.data.DataSet
 import inetsoft.report.TableLens
 import inetsoft.report.composition.ChangedAssemblyList
 import inetsoft.report.composition.RuntimeViewsheet
+import inetsoft.report.composition.execution.AbstractCrosstabVSAQuery
 import inetsoft.report.composition.execution.AssetQuery
 import inetsoft.report.composition.execution.AssetQuerySandbox
 import inetsoft.report.composition.execution.ChartVSAQuery
+import inetsoft.report.composition.execution.CrosstabVSAQuery
 import inetsoft.report.composition.execution.ViewsheetSandbox
 import inetsoft.test.ConfigurationContextInitializer
 import inetsoft.test.IntegrationTestConfiguration
@@ -46,6 +48,7 @@ import inetsoft.uql.viewsheet.CalculateRef
 import inetsoft.uql.viewsheet.CalendarVSAssembly
 import inetsoft.uql.viewsheet.ChartVSAssembly
 import inetsoft.uql.viewsheet.CompositeTimeInfo
+import inetsoft.uql.viewsheet.CrosstabVSAssembly
 import inetsoft.uql.viewsheet.SelectionListVSAssembly
 import inetsoft.uql.viewsheet.SelectionTreeVSAssembly
 import inetsoft.uql.viewsheet.SelectionValue
@@ -53,6 +56,9 @@ import inetsoft.uql.viewsheet.SingleTimeInfo
 import inetsoft.uql.viewsheet.TableVSAssembly
 import inetsoft.uql.viewsheet.TimeInfo
 import inetsoft.uql.viewsheet.TimeSliderVSAssembly
+import inetsoft.uql.viewsheet.VSAggregateRef
+import inetsoft.uql.viewsheet.VSCrosstabInfo
+import inetsoft.uql.viewsheet.VSDimensionRef
 import inetsoft.uql.viewsheet.Viewsheet
 import inetsoft.uql.viewsheet.graph.VSChartAggregateRef
 import inetsoft.uql.viewsheet.graph.VSChartDimensionRef
@@ -68,6 +74,7 @@ import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent
 import org.springframework.test.context.ContextConfiguration
 import spock.lang.Specification
 
+import java.lang.reflect.Method
 import java.math.RoundingMode
 import java.text.SimpleDateFormat
 
@@ -95,7 +102,7 @@ import java.text.SimpleDateFormat
  * (AGG_NUMBERS). compositeSlider selects ranges of a composite slider on (VS, PRODUCT_ID) (COMPOSITE_RANGES).
  * mixedMerge selects on VS and on a script calculated field together (MIXED). chartDate compares charts grouped
  * by date levels on the two tables (CHARTS). brush brushes every point of a chart and takes its Show Details
- * (BRUSH_CHARTS).
+ * (BRUSH_CHARTS). crosstabTotal compares crosstabs with totals, subtotals, Top N and Others (CROSSTABS).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
@@ -201,6 +208,10 @@ class VSSelPair_Spec extends Specification {
       put("#83009: the empty member of G is pushed as is null, so '' is a blank point outside G (selecting " +
           'the NULL rows) except on Oracle; #78887 / #82382: case and trailing blanks of the members follow the ' +
           'database pushed, in memory G and H both match abc and ABC', all, ['brush:vs named group'])
+
+      // crosstabTotal: keys "xtab:<crosstab>_<db>" (the cells) and "xtotal:<crosstab>_<db>" (the total rows)
+      map['xtab:average, no totals_DB2'] = 'database rule: DB2 returns the average of an integer column ' +
+         '(PRODUCT_ID) pushed as an integer (as in #76921, rejected); in memory it is a double'
 
       // mixedMerge: keys "mixed:<scenario>_<db>"
       put(cs, ['Oracle', 'PostgreSQL'], ['mixed:vs abc'])
@@ -1161,6 +1172,200 @@ class VSSelPair_Spec extends Specification {
       }
 
       return idList(list)
+   }
+
+   /**
+    * Crosstabs (vsCrosstabTotal) on intEq of DB/pairNumbers1_&lt;db&gt;, products INT_IDS (INT 0, 0, -5, 7, 100, 7,
+    * 1, -1, 99 for products 1-5, 8-11): name -> [ranking [n] of the INT rows by Count (with Others) or null,
+    * subtotals by INT with PRODUCT_ID inside, aggregates [column (id or int), formula], grand totals, expected
+    * total rows]. A crosstab whose formulas all combine (Sum, Count, Max, Min) pushes its GROUP BY and adds the
+    * totals and Others in memory (CrossTabFilter); one with Average, Distinct Count or Median and totals reads the
+    * rows. The expected total rows (Grand Total, Total, Others; "&lt;labels&gt; &lt;measure&gt;=&lt;value&gt;", lower
+    * case, sorted) were derived from the data: Sum(PRODUCT_ID) 53 over 9 products; Top 2 by Count keeps 0 and 7,
+    * Top 3 also -5 (the first of five tied values).
+    */
+   static final Map<String, List> CROSSTABS = [
+      'other formulas, totals': [null, false, [['id', 'Sum'], ['id', 'Count'], ['id', 'Average'],
+         ['id', 'Distinct Count'], ['id', 'Max'], ['id', 'Min']], true,
+         ['grand total average(id)=5.889', 'grand total count(id)=9', 'grand total distinct count(id)=9',
+          'grand total max(id)=11', 'grand total min(id)=1', 'grand total sum(id)=53']],
+      'median, totals': [null, false, [['id', 'Median'], ['id', 'Sum']], true,
+         ['grand total median(id)=5', 'grand total sum(id)=53']],
+      'top 2 others, average, totals': [2, false, [['id', 'Count'], ['id', 'Sum'], ['id', 'Average']], true,
+         ['grand total average(id)=5.889', 'grand total count(id)=9', 'grand total sum(id)=53',
+          'others average(id)=7.6', 'others count(id)=5', 'others sum(id)=38']],
+      'top 3 others tie, average': [3, false, [['id', 'Count'], ['id', 'Sum'], ['id', 'Average']], true,
+         ['grand total average(id)=5.889', 'grand total count(id)=9', 'grand total sum(id)=53',
+          'others average(id)=8.75', 'others count(id)=4', 'others sum(id)=35']],
+      'subtotals': [null, true, [['int', 'Sum'], ['int', 'Average'], ['id', 'Count']], true,
+         ['-1 total average(int)=-1', '-1 total count(id)=1', '-1 total sum(int)=-1', '-5 total average(int)=-5',
+          '-5 total count(id)=1', '-5 total sum(int)=-5', '0 total average(int)=0', '0 total count(id)=2',
+          '0 total sum(int)=0', '1 total average(int)=1', '1 total count(id)=1', '1 total sum(int)=1',
+          '100 total average(int)=100', '100 total count(id)=1', '100 total sum(int)=100',
+          '7 total average(int)=7', '7 total count(id)=2', '7 total sum(int)=14', '99 total average(int)=99',
+          '99 total count(id)=1', '99 total sum(int)=99', 'grand total average(int)=23.111',
+          'grand total count(id)=9', 'grand total sum(int)=208']],
+      'combining formulas, totals': [null, false, [['id', 'Sum'], ['id', 'Count'], ['id', 'Max'], ['id', 'Min']],
+         true, ['grand total count(id)=9', 'grand total max(id)=11', 'grand total min(id)=1',
+                'grand total sum(id)=53']],
+      'combining top 2 others, totals': [2, false, [['id', 'Sum'], ['id', 'Count'], ['id', 'Max'],
+         ['id', 'Min']], true,
+         ['grand total count(id)=9', 'grand total max(id)=11', 'grand total min(id)=1', 'grand total sum(id)=53',
+          'others count(id)=5', 'others max(id)=11', 'others min(id)=3', 'others sum(id)=38']],
+      'combining top 3 others tie': [3, false, [['id', 'Count'], ['id', 'Sum']], true,
+         ['grand total count(id)=9', 'grand total sum(id)=53', 'others count(id)=4', 'others sum(id)=35']],
+      'average, no totals': [null, false, [['id', 'Average'], ['id', 'Sum']], false, []],
+   ]
+
+   def 'crosstabTotal_#db' () {
+      String name = 'vsCrosstabTotal_' + db
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'crosstabTotal_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+      // the name of the PRODUCT_ID column (upper or lower case by database), in the measure names
+      String id = null
+      build(vt, 'pairNumbers1_' + db, 'intEq_' + db, name, INT_IDS, null) {
+         Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         DataRef pid = cols.getAttribute(0)
+         id = pid.getAttribute()
+         CROSSTABS.eachWithIndex { e, i ->
+            List spec = e.value
+            CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, 'X' + i + t)
+            crosstab.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSCrosstabInfo info = crosstab.getVSCrosstabInfo()
+            VSDimensionRef rows = crosstabDim(c)
+
+            if(spec[0] != null) {
+               rows.setRankingOptionValue(XCondition.TOP_N + '')
+               rows.setRankingNValue(spec[0] + '')
+               rows.setRankingColValue('Count(' + pid.getAttribute() + ')')
+               rows.setGroupOthersValue('true')
+            }
+
+            if(spec[1]) {
+               rows.setSubTotalVisibleValue('true')
+            }
+
+            info.setDesignRowHeaders((spec[1] ? [rows, crosstabDim(pid)] : [rows]) as DataRef[])
+            info.setDesignAggregates(spec[2].collect { List a ->
+               VSAggregateRef agg = new VSAggregateRef()
+               agg.setColumnValue(a[0] == 'id' ? pid.getAttribute() : c.getAttribute())
+               agg.setFormulaValue(a[1])
+               agg
+            } as DataRef[])
+            info.setRowTotalVisibleValue(String.valueOf(spec[3]))
+            info.setColTotalVisibleValue(String.valueOf(spec[3]))
+            vs.addAssembly(crosstab)
+         }
+      }
+
+      vt.initVS(null)
+      ViewsheetSandbox box = sandbox(vt)
+
+      CROSSTABS.eachWithIndex { e, i ->
+         List<TableLens> lenses = ['P', 'M'].collect { t -> box.getVSTableLens('X' + i + t, false) }
+         List<String> grids = lenses.collect { crosstabGrid(it) }
+         List<String> totals = lenses.collect { crosstabTotals(it, id) }
+         String path = crosstabPath(box, 'X' + i + 'P')
+
+         if(crosstabPath(box, 'X' + i + 'M') != 'memory') {
+            problems << e.key + ': M is not computed in memory (' + crosstabPath(box, 'X' + i + 'M') + ')'
+         }
+
+         lines << judge(String.format('crosstab %-32s %-6s', e.key, path), 'xtab:' + e.key + '_' + db, grids[0],
+                        grids[1], null, problems)
+
+         if(e.value[3]) {
+            lines << judge(String.format('totals   %-32s %-6s', e.key, ''), 'xtotal:' + e.key + '_' + db,
+                           totals[0], totals[1], e.value[4].join(', '), problems)
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * a crosstab dimension on the column of c, without its entity (as the binding dialog makes it)
+    */
+   private static VSDimensionRef crosstabDim(DataRef c) {
+      ColumnRef column = new ColumnRef(new AttributeRef(null, c.getAttribute()))
+      column.setDataType(c.getDataType())
+      VSDimensionRef dim = new VSDimensionRef()
+      dim.setDataRef(column)
+      dim.setGroupColumnValue(c.getAttribute())
+      dim.setDataType(c.getDataType())
+      return dim
+   }
+
+   /**
+    * the cells of a crosstab, rows joined by " / ", numbers rounded to 3 decimals
+    */
+   private static String crosstabGrid(TableLens lens) {
+      List<String> rows = []
+
+      for(int r = 0; lens.moreRows(r); r++) {
+         rows << (0..<lens.getColCount()).collect { crosstabCell(lens.getObject(r, it)) }.join('|')
+      }
+
+      return rows.join(' / ')
+   }
+
+   private static String crosstabCell(Object v) {
+      return v instanceof Number ?
+         new BigDecimal(v.toString()).setScale(3, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() :
+         String.valueOf(v)
+   }
+
+   /**
+    * the total rows of a crosstab (a header cell Grand Total, Total or Others): "&lt;headers&gt;
+    * &lt;measure&gt;=&lt;value of the first value column&gt;", lower case, the id column named id and INT int, sorted
+    */
+   private static String crosstabTotals(TableLens lens, String id) {
+      List<String> items = []
+
+      for(int r = 1; lens.moreRows(r); r++) {
+         List<String> cells = (0..<lens.getColCount()).collect { crosstabCell(lens.getObject(r, it)) }
+         int m = cells.findIndexOf { it.contains('(') }
+
+         if(m < 0 || !cells.take(m).any { it in ['Grand Total', 'Total', 'Others'] }) {
+            continue
+         }
+
+         String measure = cells[m].replace('(' + id + ')', '(id)').toLowerCase()
+         items << (cells.take(m).findAll { it != 'null' } + [measure + '=' + cells[m + 1]]).join(' ').toLowerCase()
+      }
+
+      return items.sort().join(', ')
+   }
+
+   /**
+    * where a crosstab's query runs: "sql" when its table groups and is one SQL (totals and Others are added in
+    * memory), "rows" when it is pushed without grouping (the crosstab aggregates the rows in memory), otherwise
+    * "memory"
+    */
+   private static String crosstabPath(ViewsheetSandbox box, String name) {
+      AssetQuerySandbox aq = box.getAssetQuerySandbox()
+      // AbstractCrosstabVSAQuery.getTableAssembly(analysis, post, sources, snapshot) is private and overloaded
+      Method method = AbstractCrosstabVSAQuery.getDeclaredMethods().find {
+         it.name == 'getTableAssembly' && it.parameterCount == 4
+      }
+      method.setAccessible(true)
+      TableAssembly table = (TableAssembly) method.invoke(new CrosstabVSAQuery(box, name, false), false, false,
+                                                          null, null)
+      boolean merged = AssetQuery.createAssetQuery((TableAssembly) table.clone(), AssetQuerySandbox.RUNTIME_MODE, aq,
+                                                   false, -1L, true, false).isQueryMergeable(false)
+      return !merged ? 'memory' : table.getAggregateInfo().isEmpty() ? 'rows' : 'sql'
    }
 
    /**
