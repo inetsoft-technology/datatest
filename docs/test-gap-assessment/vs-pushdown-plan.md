@@ -118,7 +118,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 
 - 不能 aoa，且有 post 条件、组合计或公式不能下推时，聚合不下推（:1435-1440）。
 - 总计、小计、Top N、Others 始终由 `CrossTabFilter` / `SummaryFilter` 在内存计算（:643-720）。下推时它们处理的是数据库算好的部分聚合；不下推时处理的是原始行。
-- **已确认**（`crosstabTotal`）：公式都能合并（Sum、Count、Max、Min）时，GROUP BY 下推，总计、Others 在内存补上；有 Average、Distinct Count、Median 又显示总计时只用 SQL 读行；Average 不显示总计时下推。M 一侧都在内存。在代码里建的交叉表按日期级别分组时，P、M 两边都按原始时间戳分组（未查明原因，图表的日期分组见 `chartDate`），所以交叉表样板用 INT 列做维度。
+- **已确认**（`crosstabTotal`）：公式都能合并（Sum、Count、Max、Min）时，GROUP BY 下推，总计、Others 在内存补上；有 Average、Distinct Count、Median 又显示总计时只用 SQL 读行；Average 不显示总计时下推。M 一侧都在内存。**已确认**（#83022）：聚合不下推时（Average、Median、Distinct Count 等加总计），行维度 `Year(TS)` 被当成原始 TS 列查找，日期级别失效，每个时间戳一行（两边都错，与数据库无关）；下推时正确。总计、Top N 的样板用 INT 列做维度，另有 3 张按年的交叉表复现 #83022。
 
 **日期分组**：`uql/asset/DateRangeRef.getExpression`（:1040-1150）把分组级别映射到 `sqlhelper.xml` 里的函数。
 
@@ -238,7 +238,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | vsSelAgg（已完成：`VSSelPair_Spec.selAgg`、`compositeSlider`、`mixedMerge`） | 选择组件绑定聚合表（分组列、计数列，数值列的 Sum、Average）；组合 slider（含 NULL、`''`、大小写）；VS 列表与脚本计算字段列表同时选择 | 见 1“条件放到哪”、2.1 聚合列、2.3 组合 slider |
 | vsChartDate（已完成：`VSSelPair_Spec.chartDate`） | 图表按 12 个日期级别分组（TIMESTAMP、DATE），Top N 并列、Bottom N、Others，计数、求和、平均，INT 求和溢出；NULL 日期 | 见 2.5 |
 | vsBrush（已完成：`VSSelPair_Spec.brush`） | brush 按月、年内第几周、小时分组的点，DECIMAL、REAL 列上的点，Others 点，named group（含空值成员）；brush 后同表的表格；每个点的 show details | 见 2.6 |
-| vsCrosstabTotal（已完成：`VSSelPair_Spec.crosstabTotal`） | 交叉表 Top N + Others + 总计、小计，能合并与不能合并的公式，Top N 边界并列 | 见 2.5 |
+| vsCrosstabTotal（已完成：`VSSelPair_Spec.crosstabTotal`） | 交叉表 Top N + Others + 总计、小计，能合并与不能合并的公式，Top N 边界并列；按年分组加 Sum / Average、总计开或关 | 见 2.5 |
 | vsInputVar | Combo、Radio、Text Input、Slider、Spinner 给变量，列为 DECIMAL、BIGINT、DATE；多选数组接 `one of` | 变量类型转换 |
 | vsDateCompare | 日期比较，TIMESTAMP 与 DATE 列 | 见 2.8；固定“今天”或只比较两边是否一致 |
 | vsMV | 在 vsSelNull、vsRangeTs 的数据上建 MV 抽查一次 | 用 MV 的结果与内存那一份一致 |

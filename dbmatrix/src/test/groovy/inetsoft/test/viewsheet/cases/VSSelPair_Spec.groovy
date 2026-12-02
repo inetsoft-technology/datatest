@@ -212,6 +212,10 @@ class VSSelPair_Spec extends Specification {
       // crosstabTotal: keys "xtab:<crosstab>_<db>" (the cells) and "xtotal:<crosstab>_<db>" (the total rows)
       map['xtab:average, no totals_DB2'] = 'database rule: DB2 returns the average of an integer column ' +
          '(PRODUCT_ID) pushed as an integer (as in #76921, rejected); in memory it is a double'
+      put('#83022: a crosstab whose aggregate is not pushed (Average with totals) looks up the row header ' +
+          'Year(TS) as the raw TS column: one row per timestamp, labelled by its year', all,
+          ['xyear:year average, totals'])
+      map['xyear:year average, no totals_DB2'] = map['xtab:average, no totals_DB2']
 
       // mixedMerge: keys "mixed:<scenario>_<db>"
       put(cs, ['Oracle', 'PostgreSQL'], ['mixed:vs abc'])
@@ -1217,6 +1221,19 @@ class VSSelPair_Spec extends Specification {
       'average, no totals': [null, false, [['id', 'Average'], ['id', 'Sum']], false, []],
    ]
 
+   /**
+    * Crosstabs by Year(TS) of tsEq (data in RANGES, NULL for products 12-25): name -> [formula of PRODUCT_ID, grand
+    * totals, expected cells]. Average with totals is not pushed (it cannot be combined), the other two are.
+    */
+   static final Map<String, List> CROSSTAB_YEARS = [
+      'year sum, totals': ['Sum', true, 'Year(TS)|Sum(id)|Grand Total / |259|259 / 1999|9|9 / 2019|7|7 / ' +
+         '2020|42|42 / 2021|8|8 / Grand Total|325|325'],
+      'year average, totals': ['Average', true, 'Year(TS)|Average(id)|Grand Total / |18.5|18.5 / 1999|9|9 / ' +
+         '2019|7|7 / 2020|5.25|5.25 / 2021|8|8 / Grand Total|13|13'],
+      'year average, no totals': ['Average', false, 'Year(TS)|Average(id) / |18.5 / 1999|9 / 2019|7 / 2020|5.25 / ' +
+         '2021|8'],
+   ]
+
    def 'crosstabTotal_#db' () {
       String name = 'vsCrosstabTotal_' + db
       ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'crosstabTotal_' + db)
@@ -1280,6 +1297,45 @@ class VSSelPair_Spec extends Specification {
             lines << judge(String.format('totals   %-32s %-6s', e.key, ''), 'xtotal:' + e.key + '_' + db,
                            totals[0], totals[1], e.value[4].join(', '), problems)
          }
+      }
+
+      // crosstabs by Year(TS) of tsEq: the whole cells against the expected cells (the id column named id)
+      String dates = 'vsCrosstabYear_' + db
+      vt.asset_id = '1^128^__NULL__^' + dates
+      String tsId = null
+      build(vt, 'pairDates1_' + db, 'tsEq_' + db, dates, null, null) {
+         Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         tsId = cols.getAttribute(0).getAttribute()
+         CROSSTAB_YEARS.eachWithIndex { e, i ->
+            CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, 'Y' + i + t)
+            crosstab.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSDimensionRef year = crosstabDim(c)
+            year.setDateLevelValue(XConstants.YEAR_DATE_GROUP + '')
+            crosstab.getVSCrosstabInfo().setDesignRowHeaders([year] as DataRef[])
+            VSAggregateRef agg = new VSAggregateRef()
+            agg.setColumnValue(tsId)
+            agg.setFormulaValue(e.value[0])
+            crosstab.getVSCrosstabInfo().setDesignAggregates([agg] as DataRef[])
+            crosstab.getVSCrosstabInfo().setRowTotalVisibleValue(String.valueOf(e.value[1]))
+            crosstab.getVSCrosstabInfo().setColTotalVisibleValue(String.valueOf(e.value[1]))
+            vs.addAssembly(crosstab)
+         }
+      }
+
+      vt.initVS(null)
+      box = sandbox(vt)
+
+      CROSSTAB_YEARS.eachWithIndex { e, i ->
+         List<String> grids = ['P', 'M'].collect { t ->
+            crosstabGrid(box.getVSTableLens('Y' + i + t, false)).replace('(' + tsId + ')', '(id)')
+         }
+
+         if(crosstabPath(box, 'Y' + i + 'M') != 'memory') {
+            problems << e.key + ': M is not computed in memory (' + crosstabPath(box, 'Y' + i + 'M') + ')'
+         }
+
+         lines << judge(String.format('crosstab %-32s %-6s', e.key, crosstabPath(box, 'Y' + i + 'P')),
+                        'xyear:' + e.key + '_' + db, grids[0], grids[1], e.value[2], problems)
       }
 
       File summary = vt.createExportFileByCase('summary', null, '.txt')
