@@ -78,6 +78,7 @@ import inetsoft.web.viewsheet.controller.VSCalendarService;
 import inetsoft.web.viewsheet.controller.chart.VSChartAreasServiceProxy;
 import inetsoft.web.viewsheet.controller.chart.VSChartBrushService;
 import inetsoft.web.viewsheet.controller.chart.VSChartShowDetailsService;
+import inetsoft.web.viewsheet.controller.chart.VSChartZoomService;
 import inetsoft.web.viewsheet.handler.crosstab.CrosstabDrillHandler;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
 import inetsoft.web.viewsheet.model.VSObjectModelFactory;
@@ -574,6 +575,17 @@ public class DatatestSpringDuplicateFixConfiguration {
       CoreLifecycleService coreLifecycleService, ViewsheetService viewsheetService)
    {
       return new VSChartBrushService(coreLifecycleService, viewsheetService,
+         mock(VSChartAreasServiceProxy.class));
+   }
+
+   /**
+    * Chart zoom and exclude (RuntimeViewsheetResource.zoomOnChart).
+    */
+   @Bean
+   public VSChartZoomService vsChartZoomService(
+      CoreLifecycleService coreLifecycleService, ViewsheetService viewsheetService)
+   {
+      return new VSChartZoomService(coreLifecycleService, viewsheetService,
          mock(VSChartAreasServiceProxy.class));
    }
 

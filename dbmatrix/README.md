@@ -9,7 +9,7 @@
 | spec | 怎么建表 | 怎么判定 |
 |---|---|---|
 | `WSMultiDB_Spec`（29 个用例） | 每个库一组表 `<库>_<场景>`；多数场景配一张内存版 `<场景>Mem` / `NoSQL` / `Js`（条件或分组放在脚本表达式副本上，join、集合运算关闭合并） | 每张表一个基线，另有 `.plan.txt` 记录是否下推（`exportMergePlan`）；基线按 SQL 语义独立核对过，已知错误的结果保留现状并在用例注释里写 bug 号 |
-| `VSSelPair_Spec`（12 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；聚合用例在 P 和 M 上做同样的聚合；两边各有 selection list、selection tree、range slider（含组合值）、calendar、图表或交叉表，以及表格 | 用例逐项选中列表里的每一项、按区间拖动 slider、或在日历上选日期（走 viewer 的选择服务和日历服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
+| `VSSelPair_Spec`（13 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；聚合用例在 P 和 M 上做同样的聚合；两边各有 selection list、selection tree、range slider（含组合值）、calendar、图表或交叉表，以及表格 | 用例逐项选中列表里的每一项、按区间拖动 slider、或在日历上选日期（走 viewer 的选择服务和日历服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
 | `WSPair_Spec`（3 个用例 × 7 个库）、`WSPairDst_Spec`（1 个用例 × 7 个库，夏令时） | 每个条件两张表，行相同：`<条件>_<库>` 下推；`<条件>Mem_<库>` 把条件与永不为真的隐藏脚本列条件 OR 起来，整组留在内存 | 用例自己逐对比较：结果必须相同，除非在 `ALLOWED` 里写明原因（bug 号或数据库规则）；白名单里的条目不再有差异时也算失败。每个库一个 `summary.txt` 基线（每对保留的行、是否真的走 SQL） |
 
 ## 2. 用例 × 库
@@ -45,7 +45,7 @@
 | dialectTimestamps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | dialectTimes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | WSPair_Spec pairDates / pairNumbers / pairStrings，WSPairDst_Spec pairDst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 成对对照 |
-| VSSelPair_Spec selNull、rangeDates、rangeNumbers、calendar、selAgg、compositeSlider、mixedMerge、chartDate、brush、crosstabTotal、selNumbers、nullMeasures | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓（只有内存） | vs 下推计划 |
+| VSSelPair_Spec selNull、rangeDates、rangeNumbers、calendar、selAgg、compositeSlider、mixedMerge、chartDate、brush、crosstabTotal、selNumbers、nullMeasures、exclude | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓（只有内存） | vs 下推计划 |
 | clickhouseSamples | 只有 ClickHouse（`default.base_type`） |  |  |  |  |  |  | G8、G11 |
 | h2Samples | 只有 H2（数据源 Access，H2 自带的 ORDERS、CUSTOMERS） |  |  |  |  |  |  | G11 |
 
@@ -141,6 +141,7 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | crosstabTotal | 交叉表（`intEq`，产品 INT_IDS）：INT 行，Sum、Count、Average、Distinct Count、Max、Min、Median；Top 2 / Top 3（边界并列）+ Others；INT 小计加 PRODUCT_ID 内层；总计开或关（`CROSSTABS`）；`tsEq` 上按 Year(TS) 分组的 Sum 加总计、Average 加或不加总计（`CROSSTAB_YEARS`，全部单元格与期望比较） | 打开 viewsheet 读交叉表 | 两边的全部单元格；总计、小计、Others 行与期望比较；summary 的路径：sql 下推 GROUP BY（总计、Others 在内存），rows 只读行，memory 全在内存 |
 | selNumbers | selection list：INT、DEC、REAL、BIGINT 列（`SEL_NUMBERS`） | 逐项选中 | 期望为取值等于该项的产品（2.5 与 2.5000 同值），NULL 项为 12-25 |
 | nullMeasures | 图表、交叉表（带总计，所有公式 / 只用能合并的公式）：DEC 按加入的 SQL 表达式维度 GRP 分 A（无 NULL）、B（部分 NULL）、C（全为 NULL）（`NULL_COMPONENTS`） | 打开 viewsheet 读取 | 每组每个度量的值与 `NULL_EXPECTED` 比较 |
+| exclude | 图表（brush 的 7 张，另加不带 named group 的 VS）（`EXCLUDE_CHARTS`） | 逐点 exclude（`VSChartZoomService`，exclude = true），另有两个点先后 exclude | exclude 后图表剩下的点和计数（VS、named group 只比较剩下的行数，两边的点按库的大小写规则不同），与按数据推出的期望比较；Top 3 图重新排名，期望单独写出 |
 
 `ALLOWED` 中的差异（原因写在 `VSSelPair_Spec.allowed()`）：
 
@@ -149,28 +150,25 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | #78887 / #79386 内存不区分大小写，下推按库排序规则；尾部空格、SQL Server 不区分大小写（数据库规则） | selNull 'abc'、'ABC'；mixedMerge vs abc |
 | 数据库规则：下推的列表是 SELECT DISTINCT，按库的排序规则把项合并，内存列表里有、下推列表里没有 | MySQL、SQL Server 的 'ABC'；Derby、DB2、SQL Server 的 'abc ' |
 | 数据库规则（#82382）：在库里分组按库的大小写、尾部空格规则，内存忽略大小写、保留尾部空格；Informix 上选择在内存执行（#82642），'ABC' 也选中 abc 组 | selAgg 的分组项和计数项（MySQL 以外） |
-| #82976 聚合列的项是 double，BIGINT 求和超过 2^53、位数多的平均值选中后没有行；PostgreSQL 上下推查询失败 | selAgg：big sum（7 个库）；Oracle、MySQL 的平均值，DB2 的 dec average；PostgreSQL 除 rl sum 外 |
-| #82977 MySQL、PostgreSQL 上 BIGINT 的 Average 读出来是 -216172782113782.97（`XBDDoubleColumn` 溢出） | selAgg big average（MySQL、PostgreSQL，与 #82976 同一项） |
-| #82974 第一列为 `''` 的刻度丢了分隔符，以它为端点的区间抛 IllegalArgumentException | compositeSlider 25..6、6..5（Oracle 以外） |
-| #82975 刻度按 Java 忽略大小写排序，下推的区间按库排序规则比较 | compositeSlider：Oracle、Derby、DB2 的大多数区间，PostgreSQL、MySQL 的部分区间 |
+| #82976 聚合列的项是 double：位数多的平均值选中后没有行；BIGINT 求和超过 2^53 时下推已正确，内存一侧的项（double）选中后没有行 | selAgg：big sum（7 个库）；Oracle、MySQL 的平均值，DB2 的 dec average |
+| #82976 修复带来的回归：REAL 聚合的项改按数值绑定（原来按字符串），下推选中后没有行 | selAgg：rl sum（PostgreSQL）、rl average（DB2） |
 | 拆分执行：VS = abc 在 SQL（按库规则），E = abc 在内存，结果是两者都保留的行 | mixedMerge both abc（Oracle、PostgreSQL、Derby、DB2） |
 | #82200 WeekOfYear 下推用各库自己的周函数 | chartDate ts weekOfYear（Oracle、MySQL、PostgreSQL、SQL Server、DB2） |
-| #82978 Derby `hour_part` 把 NULL 日期当成 0 点 | chartDate ts hourOfDay（Derby） |
 | 数据库规则：DB2 上整数列的平均取整（同 #76921，已拒绝） | chartDate 不带排名的图表（DB2） |
-| #82200、#82978（同上） | brush、show details：ts weekOfYear（Oracle、MySQL、PostgreSQL、SQL Server、DB2），ts hourOfDay（Derby，0 点含 NULL 行、没有 NULL 点） |
-| #83008 非整数点按 BETWEEN v±0.0001 brush，DB2 精确比较时选中相邻值 | brush dec（DB2） |
-| #83007 整数值点用 `=` 和字符串值，PostgreSQL 查询失败 | brush dec、rl（PostgreSQL） |
-| #83009 named group 的空值成员下推成 is null；#78887 / #82382 成员的大小写、尾部空格 | brush vs named group（7 个库） |
+| #82200（同上） | brush、show details：ts weekOfYear（Oracle、MySQL、PostgreSQL、SQL Server、DB2） |
+| #78887 / #82382 named group 成员的大小写、尾部空格按库规则 | brush vs named group（7 个库）；exclude vs named group H（7 个库） |
+| #82200（同上） | exclude ts weekOfYear（Oracle、MySQL、PostgreSQL、SQL Server、DB2） |
+| #78887 / 数据库规则：abc 与 ABC 不区分大小写时是一个点（内存；MySQL、SQL Server 下推），exclude abc 也去掉 ABC，没有 ABC 点 | exclude vs 'abc'、'ABC'（7 个库） |
+| 数据库规则：尾部空格，'abc ' 下推时不是单独的点 | exclude vs、vs named group 的 'abc '（Derby、SQL Server、DB2） |
+| #83179 exclude 含空白成员的 named group，`OR 组 IS NULL` 变成原始列的 `IS NULL`，组里的 NULL 行留下；#83180 Oracle 上取反的 `= ''` 永不成立，下推只剩 NULL 行 | exclude vs named group G、G + H（7 个库；#83180 只在 Oracle） |
 | 数据库规则：DB2 上整数列的平均取整（同 #76921） | crosstabTotal average, no totals、year average, no totals（DB2） |
-| #83022 聚合不下推时日期级别失效，每个时间戳一行 | crosstabTotal year average, totals（7 个库） |
-| #83026 数值 SQL 表达式列上 `=` 的值按字符串绑定，PostgreSQL 查询失败、MySQL 按 double 比较 | selNumbers 的 int、dec、rl、big（PostgreSQL，每一项），big 9007199254740992（MySQL） |
-| #83027 Oracle NUMBER(19) 超过 2^53 的相邻值在列表里合成一项 | selNumbers big 9007199254740992、9007199254740993（Oracle） |
-| #83028 列类型 float、MySQL 返回 double，选中值转成 float 后不在列表里，选择被丢掉 | selNumbers rl（MySQL 上 -0.1、0.1、0.15、0.3333333、2.718） |
+| #83027 超过 2^53 的相邻值在列表里合成一项，两边保留的不同 | selNumbers big 9007199254740992、9007199254740993（Oracle NUMBER(19)、PostgreSQL BIGINT 表达式） |
+| #83055（PostgreSQL 已修好，DB2 未修好）：REAL 表达式列上的 Float 值按 Float 绑定，DB2 把 REAL 提升为 DOUBLE 比较，0.1 等不相等；#83026 修复前按字符串绑定能匹配 | selNumbers rl（DB2 上 -0.1、0.1、0.15、0.3333333、2.718） |
 | 数据库规则：Derby 上 DECIMAL 的平均截到 4 位小数 | nullMeasures chart（Derby） |
 
-基线和上表对应 stylebi main community `aa77dc496d`（2026-12-02 构建）。#82639、#82640、#82643、#82645 在这个构建上已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
+基线和上表对应 stylebi main community `6ed9cd483b`（2026-12-03 构建）。#82639、#82640、#82643、#82645、#82974、#82975、#82977、#82978、#83007、#83008、#83009、#83022、#83026、#83028 已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
 
-`ALLOWED` 的条目按点、按项逐个列出（`brush:<图> <点>_<库>`、`num:<列> <项>_<库>` 等），一个条目只对应一个已知差异；没有条目的差异、不再有差异的条目都让用例失败。PostgreSQL 的 `brush`、`selNumbers` 基线里有 `error Exception: Failed to execute query ...` 行（#83007、#83026）：这两个 bug 修复后这些行会变成正确的行，用例因条目不再有差异而失败，届时删掉对应条目、重新生成这两个库的 `summary.txt`。
+`ALLOWED` 的条目按点、按项逐个列出（`brush:<图> <点>_<库>`、`num:<列> <项>_<库>` 等），一个条目只对应一个已知差异；没有条目的差异、不再有差异的条目、对应的点或项已不存在（从没被判定）的条目都让用例失败。
 
 Informix 不支持 max rows，viewsheet 运行时在绑定表上加的镜像表不合并（`MirrorQuery.isSourceMergeable`），P 也在内存计算，summary 里 P 显示 memory（#82642，待开发答复）。
 

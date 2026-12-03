@@ -1,0 +1,126 @@
+ts month P: (25) 1999-12-01 00:00=1, 2019-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3, 2021-01-01 00:00=1, null=14
+ts month M: (25) 1999-12-01 00:00=1, 2019-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3, 2021-01-01 00:00=1, null=14
+exclude ts month               1999-12-01 00:00                   sql     (24) 2019-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3, 2021-01-01 00:00=1, null=14
+exclude ts month               2019-12-01 00:00                   sql     (24) 1999-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3, 2021-01-01 00:00=1, null=14
+exclude ts month               2020-02-01 00:00                   sql     (20) 1999-12-01 00:00=1, 2019-12-01 00:00=1, 2020-03-01 00:00=3, 2021-01-01 00:00=1, null=14
+exclude ts month               2020-03-01 00:00                   sql     (22) 1999-12-01 00:00=1, 2019-12-01 00:00=1, 2020-02-01 00:00=5, 2021-01-01 00:00=1, null=14
+exclude ts month               2021-01-01 00:00                   sql     (24) 1999-12-01 00:00=1, 2019-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3, null=14
+exclude ts month               null                               sql     (11) 1999-12-01 00:00=1, 2019-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3, 2021-01-01 00:00=1
+exclude ts month               null + 2020-02-01 00:00            sql     (6) 1999-12-01 00:00=1, 2019-12-01 00:00=1, 2020-03-01 00:00=3, 2021-01-01 00:00=1
+ts weekOfYear P: (25) 1=3, 10=3, 9=5, null=14
+ts weekOfYear M: (25) 1=3, 10=3, 9=5, null=14
+exclude ts weekOfYear          1                                  rows    (22) 10=3, 9=5, null=14
+exclude ts weekOfYear          9                                  rows    (20) 1=3, 10=3, null=14
+exclude ts weekOfYear          10                                 rows    (22) 1=3, 9=5, null=14
+exclude ts weekOfYear          null                               rows    (11) 1=3, 10=3, 9=5
+exclude ts weekOfYear          null + 9                           rows    (6) 1=3, 10=3
+ts hourOfDay P: (25) 0=4, 12=2, 13=2, 23=3, null=14
+ts hourOfDay M: (25) 0=4, 12=2, 13=2, 23=3, null=14
+exclude ts hourOfDay           0                                  sql     (21) 12=2, 13=2, 23=3, null=14
+exclude ts hourOfDay           12                                 sql     (23) 0=4, 13=2, 23=3, null=14
+exclude ts hourOfDay           13                                 sql     (23) 0=4, 12=2, 23=3, null=14
+exclude ts hourOfDay           23                                 sql     (22) 0=4, 12=2, 13=2, null=14
+exclude ts hourOfDay           null                               sql     (11) 0=4, 12=2, 13=2, 23=3
+exclude ts hourOfDay           null + 0                           sql     (7) 12=2, 13=2, 23=3
+ts month top 3 others P: (25) 'Others'=3, 2020-02-01 00:00=5, 2020-03-01 00:00=3, null=14
+ts month top 3 others M: (25) 'Others'=3, 2020-02-01 00:00=5, 2020-03-01 00:00=3, null=14
+exclude ts month top 3 others  2020-02-01 00:00                   sql+mem (20) 'Others'=2, 1999-12-01 00:00=1, 2020-03-01 00:00=3, null=14
+exclude ts month top 3 others  2020-03-01 00:00                   sql+mem (22) 'Others'=2, 1999-12-01 00:00=1, 2020-02-01 00:00=5, null=14
+exclude ts month top 3 others  'Others'                           sql+mem (22) 2020-02-01 00:00=5, 2020-03-01 00:00=3, null=14
+exclude ts month top 3 others  null                               sql+mem (11) 'Others'=2, 1999-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3
+exclude ts month top 3 others  null + 'Others'                    sql+mem (9) 1999-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3
+dec P: (25) -0.0001=1, -2.5=1, 0=1, 0.1=1, 1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5=2, 2.5001=1, null=14
+dec M: (25) -0.0001=1, -2.5=1, 0=1, 0.1=1, 1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5=2, 2.5001=1, null=14
+exclude dec                    -2.5                               sql     (24) -0.0001=1, 0=1, 0.1=1, 1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5=2, 2.5001=1, null=14
+exclude dec                    -0.0001                            sql     (24) -2.5=1, 0=1, 0.1=1, 1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5=2, 2.5001=1, null=14
+exclude dec                    0                                  sql     (24) -0.0001=1, -2.5=1, 0.1=1, 1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5=2, 2.5001=1, null=14
+exclude dec                    0.1                                sql     (24) -0.0001=1, -2.5=1, 0=1, 1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5=2, 2.5001=1, null=14
+exclude dec                    1                                  sql     (24) -0.0001=1, -2.5=1, 0=1, 0.1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5=2, 2.5001=1, null=14
+exclude dec                    2.4999                             sql     (24) -0.0001=1, -2.5=1, 0=1, 0.1=1, 1=1, 100=1, 12345678.9999=1, 2.5=2, 2.5001=1, null=14
+exclude dec                    2.5                                sql     (23) -0.0001=1, -2.5=1, 0=1, 0.1=1, 1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5001=1, null=14
+exclude dec                    2.5001                             sql     (24) -0.0001=1, -2.5=1, 0=1, 0.1=1, 1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5=2, null=14
+exclude dec                    100                                sql     (24) -0.0001=1, -2.5=1, 0=1, 0.1=1, 1=1, 12345678.9999=1, 2.4999=1, 2.5=2, 2.5001=1, null=14
+exclude dec                    12345678.9999                      sql     (24) -0.0001=1, -2.5=1, 0=1, 0.1=1, 1=1, 100=1, 2.4999=1, 2.5=2, 2.5001=1, null=14
+exclude dec                    null                               sql     (11) -0.0001=1, -2.5=1, 0=1, 0.1=1, 1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5=2, 2.5001=1
+exclude dec                    null + 2.5                         sql     (9) -0.0001=1, -2.5=1, 0=1, 0.1=1, 1=1, 100=1, 12345678.9999=1, 2.4999=1, 2.5001=1
+rl P: (25) -0.1=1, 0=1, 0.1=2, 0.15=1, 0.3333333=1, 0.5=1, 1=1, 100.25=1, 10000000000=1, 2.718=1, null=14
+rl M: (25) -0.1=1, 0=1, 0.1=2, 0.15=1, 0.3333333=1, 0.5=1, 1=1, 100.25=1, 10000000000=1, 2.718=1, null=14
+exclude rl                     -0.1                               sql     (24) 0=1, 0.1=2, 0.15=1, 0.3333333=1, 0.5=1, 1=1, 100.25=1, 10000000000=1, 2.718=1, null=14
+exclude rl                     0                                  sql     (24) -0.1=1, 0.1=2, 0.15=1, 0.3333333=1, 0.5=1, 1=1, 100.25=1, 10000000000=1, 2.718=1, null=14
+exclude rl                     0.1                                sql     (23) -0.1=1, 0=1, 0.15=1, 0.3333333=1, 0.5=1, 1=1, 100.25=1, 10000000000=1, 2.718=1, null=14
+exclude rl                     0.15                               sql     (24) -0.1=1, 0=1, 0.1=2, 0.3333333=1, 0.5=1, 1=1, 100.25=1, 10000000000=1, 2.718=1, null=14
+exclude rl                     0.3333333                          sql     (24) -0.1=1, 0=1, 0.1=2, 0.15=1, 0.5=1, 1=1, 100.25=1, 10000000000=1, 2.718=1, null=14
+exclude rl                     0.5                                sql     (24) -0.1=1, 0=1, 0.1=2, 0.15=1, 0.3333333=1, 1=1, 100.25=1, 10000000000=1, 2.718=1, null=14
+exclude rl                     1                                  sql     (24) -0.1=1, 0=1, 0.1=2, 0.15=1, 0.3333333=1, 0.5=1, 100.25=1, 10000000000=1, 2.718=1, null=14
+exclude rl                     2.718                              sql     (24) -0.1=1, 0=1, 0.1=2, 0.15=1, 0.3333333=1, 0.5=1, 1=1, 100.25=1, 10000000000=1, null=14
+exclude rl                     100.25                             sql     (24) -0.1=1, 0=1, 0.1=2, 0.15=1, 0.3333333=1, 0.5=1, 1=1, 10000000000=1, 2.718=1, null=14
+exclude rl                     10000000000                        sql     (24) -0.1=1, 0=1, 0.1=2, 0.15=1, 0.3333333=1, 0.5=1, 1=1, 100.25=1, 2.718=1, null=14
+exclude rl                     null                               sql     (11) -0.1=1, 0=1, 0.1=2, 0.15=1, 0.3333333=1, 0.5=1, 1=1, 100.25=1, 10000000000=1, 2.718=1
+exclude rl                     null + 0.1                         sql     (9) -0.1=1, 0=1, 0.15=1, 0.3333333=1, 0.5=1, 1=1, 100.25=1, 10000000000=1, 2.718=1
+vs P: (25) ' abc'=1, ''=1, 'ABC'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+vs M: (25) ' abc'=1, ''=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+exclude vs                     'abc'                              sql     (22) | expected (23) | #78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; pushed on MySQL, SQL Server), so excluding abc also removes ABC and there is no ABC point
+        P points left: (22) ' abc'=1, ''=1, 'ABC'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abd'=1, 'null'=1, null=14
+        M points left: (22) ' abc'=1, ''=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abd'=1, 'null'=1, null=14
+exclude vs                     'ABC'                              sql     (24) | memory no point 'ABC' | expected (24) | #78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; pushed on MySQL, SQL Server), so excluding abc also removes ABC and there is no ABC point
+        P points left: (24) ' abc'=1, ''=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+        M points left: (25) ' abc'=1, ''=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+exclude vs                     'abc '                             sql     no point 'abc ' | memory (24) | expected (24) | database rule: the database ignores trailing blanks, so 'abc ' is not a point of its own pushed
+        P points left: 
+        M points left: 
+exclude vs                     ' abc'                             sql     (24)
+        P points left: (24) ''=1, 'ABC'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+        M points left: (24) ''=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+exclude vs                     ''                                 sql     (24)
+        P points left: (24) ' abc'=1, 'ABC'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+        M points left: (24) ' abc'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+exclude vs                     'a%c'                              sql     (24)
+        P points left: (24) ' abc'=1, ''=1, 'ABC'=1, 'O'Brien'=1, 'a_c'=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+        M points left: (24) ' abc'=1, ''=1, 'O'Brien'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+exclude vs                     'a_c'                              sql     (24)
+        P points left: (24) ' abc'=1, ''=1, 'ABC'=1, 'O'Brien'=1, 'a%c'=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+        M points left: (24) ' abc'=1, ''=1, 'O'Brien'=1, 'a%c'=1, 'abc '=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+exclude vs                     'O'Brien'                          sql     (24)
+        P points left: (24) ' abc'=1, ''=1, 'ABC'=1, 'a%c'=1, 'a_c'=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+        M points left: (24) ' abc'=1, ''=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'abd'=1, 'null'=1, null=14
+exclude vs                     'null'                             sql     (24)
+        P points left: (24) ' abc'=1, ''=1, 'ABC'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc'=3, 'abd'=1, null=14
+        M points left: (24) ' abc'=1, ''=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'abd'=1, null=14
+exclude vs                     'abd'                              sql     (24)
+        P points left: (24) ' abc'=1, ''=1, 'ABC'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc'=3, 'null'=1, null=14
+        M points left: (24) ' abc'=1, ''=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'null'=1, null=14
+exclude vs                     null                               sql     (11)
+        P points left: (11) ' abc'=1, ''=1, 'ABC'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc'=3, 'abd'=1, 'null'=1
+        M points left: (11) ' abc'=1, ''=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'abd'=1, 'null'=1
+exclude vs                     null + 'abd'                       sql     (10)
+        P points left: (10) ' abc'=1, ''=1, 'ABC'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc'=3, 'null'=1
+        M points left: (10) ' abc'=1, ''=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'null'=1
+vs named group P: (25) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+vs named group M: (25) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+exclude vs named group         'G'                                rows    (21) | expected (8) | #83179: excluding the named group G (members abc and the blank) keeps its NULL rows: the OR <group> IS NULL that exclude adds becomes OR VS IS NULL on the raw column
+        P points left: (21) ' abc'=1, 'G'=14, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'null'=1
+        M points left: (21) ' abc'=1, 'G'=14, 'H'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+exclude vs named group         'H'                                rows    (23) | memory (21) | expected (23) | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation: excluding H also removes abc in memory (and pushed on MySQL, SQL Server)
+        P points left: (23) ' abc'=1, 'G'=17, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+        M points left: (21) ' abc'=1, 'G'=15, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+exclude vs named group         ' abc'                             rows    (24)
+        P points left: (24) 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+        M points left: (24) 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+exclude vs named group         'a%c'                              rows    (24)
+        P points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a_c'=1, 'abc '=1, 'null'=1
+        M points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a_c'=1, 'abc '=1, 'null'=1
+exclude vs named group         'a_c'                              rows    (24)
+        P points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'abc '=1, 'null'=1
+        M points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'abc '=1, 'null'=1
+exclude vs named group         'abc '                             rows    (22) | memory (24) | expected (24) | database rule: the database ignores trailing blanks, so 'abc ' is not a point of its own pushed
+        P points left: (22) ' abc'=1, 'G'=15, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'null'=1
+        M points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'null'=1
+exclude vs named group         'O'Brien'                          rows    (24)
+        P points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+        M points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+exclude vs named group         'null'                             rows    (24)
+        P points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1
+        M points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1
+exclude vs named group         'G' + 'H'                          rows    (19) | memory (20) | expected (6) | #83179: excluding the named group G (members abc and the blank) keeps its NULL rows: the OR <group> IS NULL that exclude adds becomes OR VS IS NULL on the raw column
+        P points left: (19) ' abc'=1, 'G'=14, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'null'=1
+        M points left: (20) ' abc'=1, 'G'=14, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1

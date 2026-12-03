@@ -17,9 +17,11 @@ import inetsoft.web.viewsheet.event.calendar.CalendarSelectionEvent;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent;
 import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent;
+import inetsoft.web.viewsheet.event.chart.VSChartZoomEvent;
 import inetsoft.web.viewsheet.controller.OpenViewsheetController;
 import inetsoft.web.viewsheet.controller.chart.VSChartShowDetailsService;
 import inetsoft.web.viewsheet.controller.chart.VSChartBrushService;
+import inetsoft.web.viewsheet.controller.chart.VSChartZoomService;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
@@ -184,6 +186,17 @@ public class RuntimeViewsheetResource {
    }
 
    /**
+    * Zoom on or exclude chart points (VSChartZoomEvent.setExclude), as the viewer's zoom and exclude
+    * actions do.
+    */
+   public void zoomOnChart(VSChartZoomEvent event, SRPrincipal principal) throws Exception {
+      runtimeViewsheet = getRuntimeViewsheet(principal);
+      CommandDispatcher commandDispatcher = MessageTestUtils.createNoOpCommandDispatcher(principal);
+      vsChartZoomService().eventHandler(runtimeId, event,
+              "http://localhost:8080/sree", principal, commandDispatcher);
+   }
+
+   /**
     * Apply a selection to a selection list or tree, as the viewer does when a user clicks items
     * (VSSelectionListController -> VSSelectionService.applySelection).
     */
@@ -308,6 +321,10 @@ public class RuntimeViewsheetResource {
 
    private VSChartBrushService vsChartBrushService() {
       return springBean(VSChartBrushService.class);
+   }
+
+   private VSChartZoomService vsChartZoomService() {
+      return springBean(VSChartZoomService.class);
    }
 
    private <T> T springBean(Class<T> type) {

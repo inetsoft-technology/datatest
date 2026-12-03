@@ -15,10 +15,10 @@ count      '1'          sql    (8) 1|, 1| abc, 1|O'Brien, 1|a%c, 1|a_c, 1|abc , 
 count      '3'          sql    (1) 3|abc
 count      '14'         sql    (1) 14|null
 int sum      sql    P '208' -> (1) 208, M '208' -> (1) 208
-int average  sql    P '23.1111' -> (0) , M '23.11111111111111' -> (1) 23.11111111111111 | expected the selected value | #82976: the item of an aggregated column is a double; a sum above 2^53 or an average with more digits does not equal the aggregate, so selecting it keeps no row
+int average  sql    P '23.1111' -> (0) , M '23.11111111111111' -> (1) 23.11111111111111 | expected the selected value | #82976: the item of an aggregated column is a double; an average with more digits does not equal the aggregate, so selecting it keeps no row
 dec sum      sql    P '8.5999' -> (1) 8.5999, M '8.5999' -> (1) 8.5999
-dec average  sql    P '0.95554444' -> (0) , M '0.9555444444444444' -> (1) 0.9555444444444444 | expected the selected value | #82976: the item of an aggregated column is a double; a sum above 2^53 or an average with more digits does not equal the aggregate, so selecting it keeps no row
+dec average  sql    P '0.95554444' -> (0) , M '0.9555444444444444' -> (1) 0.9555444444444444 | expected the selected value | #82976: the item of an aggregated column is a double; an average with more digits does not equal the aggregate, so selecting it keeps no row
 rl sum       sql    P '4.8013333' -> (1) 4.8013333, M '4.8013333' -> (1) 4.8013333
 rl average   sql    P '0.5334814777777778' -> (1) 0.5334814777777778, M '0.5334814777777778' -> (1) 0.5334814777777778
-big sum      sql    P '54043195528445957' -> (0) , M '5.404319552844595E16' -> (1) 54043195528445950 | expected the selected value | #82976: the item of an aggregated column is a double; a sum above 2^53 or an average with more digits does not equal the aggregate, so selecting it keeps no row
-big average  sql    P '-2.1617278211378297E14' -> (0) , M '9.007199254740992E15' -> (1) 9007199254740992 | expected the selected value | #82976: the item of an aggregated column is a double; a sum above 2^53 or an average with more digits does not equal the aggregate, so selecting it keeps no row; the pushed average itself is read wrongly (#82977)
+big sum      sql    P '54043195528445957' -> (1) 54043195528445957, M '5.404319552844595E16' -> (0)  | expected the selected value | #82976 (partly fixed): the pushed item of a sum above 2^53 is exact now; in memory the sum is the double 5.404319552844595E16 and selecting that item keeps no row
+big average  sql    P '9.007199254740992E15' -> (0) , M '9.007199254740992E15' -> (1) 9007199254740992 | expected the selected value | #82976: the item of an aggregated column is a double; an average with more digits does not equal the aggregate, so selecting it keeps no row

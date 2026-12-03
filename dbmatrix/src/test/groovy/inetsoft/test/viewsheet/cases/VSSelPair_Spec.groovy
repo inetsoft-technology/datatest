@@ -72,6 +72,7 @@ import inetsoft.web.viewsheet.event.ApplySelectionListEvent
 import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent
 import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent
+import inetsoft.web.viewsheet.event.chart.VSChartZoomEvent
 import org.springframework.test.context.ContextConfiguration
 import spock.lang.Specification
 
@@ -105,7 +106,8 @@ import java.text.SimpleDateFormat
  * by date levels on the two tables (CHARTS). brush brushes every point of a chart and takes its Show Details
  * (BRUSH_CHARTS). crosstabTotal compares crosstabs with totals, subtotals, Top N and Others (CROSSTABS).
  * selNumbers selects every item of selection lists on number columns (SEL_NUMBERS). nullMeasures aggregates a
- * measure with NULLs in charts and crosstabs (NULL_COMPONENTS, NULL_EXPECTED).
+ * measure with NULLs in charts and crosstabs (NULL_COMPONENTS, NULL_EXPECTED). exclude excludes chart points, one
+ * at a time and two together (EXCLUDE_CHARTS).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
@@ -130,6 +132,13 @@ class VSSelPair_Spec extends Specification {
     * in-memory rows, or the rows and EXPECTED, may differ
     */
    static final Map<String, String> ALLOWED = allowed()
+
+   /**
+    * the ALLOWED keys looked up by judge() and selectOnly(); an entry of a case that is never looked up (its point or
+    * item is gone) is reported by unjudged(). Shared by the iterations of all databases: a key ends with _&lt;db&gt;
+    * and unjudged() checks the keys of its own database only, so running one database alone checks that one.
+    */
+   static final Set<String> JUDGED = Collections.synchronizedSet(new HashSet<String>())
 
    private static Map<String, String> allowed() {
       Map<String, String> map = [:]
@@ -164,34 +173,25 @@ class VSSelPair_Spec extends Specification {
       put(grouping, ['SQLServer'], ["count:'4'"])
       put(grouping + '; on Informix the selection on the grouped rows runs in memory (#82642), where \'ABC\' ' +
           'also matches the group abc', ['Informix'], ["group:'ABC'", "group:'abc'", "group:'abc '", "count:'1'"])
-      String aggItem = '#82976: the item of an aggregated column is a double; a sum above 2^53 or an average ' +
-         'with more digits does not equal the aggregate, so selecting it keeps no row'
-      put(aggItem, all, ['big sum'])
+      String aggItem = '#82976: the item of an aggregated column is a double; an average with more digits does ' +
+         'not equal the aggregate, so selecting it keeps no row'
+      put('#82976 (partly fixed): the pushed item of a sum above 2^53 is exact now; in memory the sum is the ' +
+          'double 5.404319552844595E16 and selecting that item keeps no row', all, ['big sum'])
       put(aggItem, ['Oracle', 'MySQL'], ['big average', 'int average', 'dec average'])
       put(aggItem, ['DB2'], ['dec average'])
-      put('#82976: on PostgreSQL the pushed query of a selection on an aggregated number column fails (only the ' +
-          'REAL sum, a Float item, works)', ['PostgreSQL'], ['int sum', 'int average', 'dec sum', 'dec average',
-                                                          'rl average', 'big average'])
-      map['big average_MySQL'] += '; the pushed average itself is read wrongly (#82977)'
+      // (the PostgreSQL query failures of #82976 are fixed in community 6ed9cd483b: their entries were removed)
+      String realAgg = '#82976 (regression of its fix): the item of a REAL aggregate is bound as a number now, ' +
+         'not as a string; the pushed selection keeps no row (PostgreSQL REAL sum 4.8013334, DB2 REAL average)'
+      put(realAgg, ['PostgreSQL'], ['rl sum'])
+      put(realAgg, ['DB2'], ['rl average'])
 
-      // compositeSlider: keys "composite <first>..<last>_<db>"
-      put("#82974: the tick of a row whose first value is '' loses its separator, so a range ending on it " +
-          'fails (IllegalArgumentException)', all - 'Oracle', ['composite 25..6', 'composite 6..5'])
-      String order = '#82975: the ticks are ordered ignoring case, the pushed range compares with the database ' +
-         'collation'
-      put(order, ['Oracle', 'Derby', 'DB2'], [5, 1, 2, 3, 11, 10].collect { 'composite ' + it + '..' +
-         [5: 8, 1: 3, 2: 4, 3: 11, 11: 9, 10: 10][it] })
-      put(order, ['Oracle'], ['composite 12..9'])
-      put(order, ['PostgreSQL'], ['composite 5..8', 'composite 1..3', 'composite 2..4', 'composite 3..11',
-                                  'composite 11..9'])
-      put(order, ['MySQL'], ['composite 5..8'])
+      // compositeSlider: keys "composite <first>..<last>_<db>" (#82975, ranges by the database collation, fixed:
+      // the range runs in memory; #82974, the '' tick, fixed in community 6ed9cd483b)
 
       // chartDate: keys "chart:<chart>_<db>"
       put('#82200: Week of Year pushed is the database\'s own week function (Oracle WW, PostgreSQL ISO week, ' +
           'MySQL week()+1, SQL Server / DB2 week 53 at the end of December), in memory Sunday-based weeks',
           ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'], ['chart:ts weekOfYear'])
-      put('#82978: Derby hour_part maps a NULL date to 0, so pushed the NULL rows are counted in hour 0',
-          ['Derby'], ['chart:ts hourOfDay'])
       put('database rule: DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in #76921, ' +
           'rejected); in memory the average is a double (ranked charts are computed in memory on DB2)', ['DB2'],
           ['year', 'quarter', 'month', 'week', 'day', 'hour', 'quarterOfYear', 'monthOfYear', 'weekOfYear',
@@ -207,24 +207,14 @@ class VSSelPair_Spec extends Specification {
       brush(weeks, ['MySQL', 'SQLServer', 'DB2'], 'ts weekOfYear', ['1', '53'])
       brush(weeks, ['Oracle'], 'ts weekOfYear', ['1', '9', '10', '53'])
       brush(weeks, ['PostgreSQL'], 'ts weekOfYear', ['1', '52', '53'])
-      brush('#82978: Derby hour_part maps a NULL date to 0: pushed, hour 0 holds the NULL rows and there is no ' +
-            'NULL point', ['Derby'], 'ts hourOfDay', ['0', 'null'])
-      brush('#83008: a point with a fraction is brushed as BETWEEN v-0.0001 AND v+0.0001; DB2 compares the ' +
-            'decimals exactly and also selects 2.4999 and 2.5001', ['DB2'], 'dec', ['2.4999', '2.5', '2.5001'])
-      String whole = '#83007 (most likely #83026): a whole-number point of a numeric SQL expression column is ' +
-         'brushed with = and a string value; the PostgreSQL query fails'
-      brush(whole, ['PostgreSQL'], 'dec', ['0', '1', '100'])
-      brush(whole, ['PostgreSQL'], 'rl', ['0', '1', '10000000000'])
-      // named groups G = abc, '' and H = ABC, abd
+      // (#83008, DB2 decimal points brushed with a margin of 0.0001, and #83007, PostgreSQL whole-number points,
+      // are fixed in community 6ed9cd483b: their entries were removed)
+      // named groups G = abc, '' and H = ABC, abd (#83009, the empty member pushed as is null, fixed)
       String caseRule = '#78887 / #82382: in memory the members are compared ignoring case (G and H both match ' +
          'abc and ABC); pushed they follow the database collation'
-      brush("#83009: the empty member of G is pushed as is null, so '' is a blank point outside G that selects " +
-            'the NULL rows', ['MySQL', 'PostgreSQL', 'SQLServer', 'DB2'], 'vs named group', ["''"])
-      brush("#83009: pushed, G leaves out the '' row; " + caseRule, ['MySQL', 'PostgreSQL', 'SQLServer', 'DB2'],
-            'vs named group', ["'G'"])
-      brush(caseRule + "; Derby also ignores the trailing blank of 'abc ', and G holds it pushed (database rule)",
-            ['Derby'], 'vs named group', ["'G'"])
-      brush(caseRule, ['Oracle', 'Informix'], 'vs named group', ["'G'"])
+      String trailing = "the database ignores trailing blanks (database rule), so 'abc ' is a member of G pushed"
+      brush(caseRule, ['Oracle', 'MySQL', 'PostgreSQL', 'Informix'], 'vs named group', ["'G'"])
+      brush(caseRule + '; ' + trailing, ['Derby', 'SQLServer', 'DB2'], 'vs named group', ["'G'"])
       brush(caseRule, all, 'vs named group', ["'H'"])
       brush("database rule: the database ignores trailing blanks, so 'abc ' is not a point of its own pushed " +
             '(SQL Server, DB2) or selects abc too (Derby)', ['Derby', 'SQLServer', 'DB2'], 'vs named group',
@@ -233,32 +223,42 @@ class VSSelPair_Spec extends Specification {
       // crosstabTotal: keys "xtab:<crosstab>_<db>" (the cells) and "xtotal:<crosstab>_<db>" (the total rows)
       map['xtab:average, no totals_DB2'] = 'database rule: DB2 returns the average of an integer column ' +
          '(PRODUCT_ID) pushed as an integer (as in #76921, rejected); in memory it is a double'
-      put('#83022: a crosstab whose aggregate is not pushed (Average with totals) looks up the row header ' +
-          'Year(TS) as the raw TS column: one row per timestamp, labelled by its year', all,
-          ['xyear:year average, totals'])
+      // (#83022, the row header Year(TS) of a crosstab whose aggregate is not pushed, is fixed in community
+      // 6ed9cd483b: its entries were removed)
       map['xyear:year average, no totals_DB2'] = map['xtab:average, no totals_DB2']
 
       // selNumbers: keys "num:<column> <item>_<db>", one per item that differs
       def num = { String reason, String db, String col, List<String> items ->
          items.each { map['num:' + col + ' ' + it + '_' + db] = reason }
       }
-      String text = '#83026: an = condition on a numeric SQL expression column is bound as a string through the ' +
-         'runtime mirror; the PostgreSQL query fails'
-      num(text, 'PostgreSQL', 'int', ['-1', '-2147483647', '-5', '0', '1', '100', '2147483647', '7', '99'])
-      num(text, 'PostgreSQL', 'dec', ['-0.0001', '-2.5', '0', '0.1', '1', '100', '12345678.9999', '2.4999', '2.5',
-                                      '2.5001'])
-      num(text, 'PostgreSQL', 'rl', ['-0.1', '0', '0.1', '0.15', '0.3333333', '0.5', '1', '100.25', '10000000000',
-                                     '2.718'])
-      num(text, 'PostgreSQL', 'big', ['-1', '-9007199254740993', '0', '1', '9007199254740991', '9007199254740992',
-                                      '9007199254740993', '9007199254740994', '9007199254740995',
-                                      '9223372036854775807'])
-      num('#83028: the column is float, MySQL returns doubles; the selected value converted to float is not in ' +
-          'the list and the selection is dropped (all rows)', 'MySQL', 'rl',
-          ['-0.1', '0.1', '0.15', '0.3333333', '2.718'])
-      num('#83026: the value is bound as a string, MySQL compares it as a double and also selects 2^53+1', 'MySQL',
-          'big', ['9007199254740992'])
-      num('#83027: Oracle NUMBER(19) above 2^53: the list shows 2^53 and 2^53+1 as one item, pushed and in ' +
-          'memory keep different ones', 'Oracle', 'big', ['9007199254740992', '9007199254740993'])
+      // (#83026, values bound as strings through the runtime mirror, and #83028, MySQL float items dropped, are
+      // fixed in community 6ed9cd483b: their entries were removed)
+      num('#83055 (fixed on PostgreSQL, not on DB2): the Float value on a REAL SQL expression column is bound as ' +
+          'a Float, DB2 compares the REAL as a DOUBLE and 0.1 and the like do not match (bound as a string ' +
+          'before #83026, it matched)', 'DB2', 'rl', ['-0.1', '0.1', '0.15', '0.3333333', '2.718'])
+      String merged = '#83027: above 2^53 the list shows 2^53 and 2^53+1 as one item, pushed and in memory keep ' +
+         'different ones'
+      num(merged + ' (Oracle NUMBER(19))', 'Oracle', 'big', ['9007199254740992', '9007199254740993'])
+      num(merged + ' (PostgreSQL BIGINT expression, as on Oracle)', 'PostgreSQL', 'big',
+          ['9007199254740992', '9007199254740993'])
+
+      // exclude: keys "exclude:<chart> <point or p1 + p2>_<db>"
+      put(weeks.replace('brushed rows', 'rows left'), ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'],
+          ['1', '9', '10', 'null', 'null + 9'].collect { 'exclude:ts weekOfYear ' + it })
+      put('#78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; ' +
+          'pushed on MySQL, SQL Server), so excluding abc also removes ABC and there is no ABC point', all,
+          ["exclude:vs 'abc'", "exclude:vs 'ABC'"])
+      put("database rule: the database ignores trailing blanks, so 'abc ' is not a point of its own pushed",
+          ['Derby', 'SQLServer', 'DB2'], ["exclude:vs 'abc '", "exclude:vs named group 'abc '"])
+      put(caseRule + ': excluding H also removes abc in memory (and pushed on MySQL, SQL Server)', all,
+          ["exclude:vs named group 'H'"])
+      String excludeGroup = '#83179: excluding the named group G (members abc and the blank) keeps its NULL rows: ' +
+         'the OR <group> IS NULL that exclude adds becomes OR VS IS NULL on the raw column'
+      put(excludeGroup, all - 'Oracle', ["exclude:vs named group 'G'", "exclude:vs named group 'G' + 'H'"])
+      // on Oracle, pushed, H is no longer a point after G is excluded (#83180): the pair G + H gives "no point 'H'"
+      // and checks nothing there until #83180 is fixed
+      put(excludeGroup + "; #83180: on Oracle the negated member = '' is never true pushed, so only the NULL " +
+          'rows are left', ['Oracle'], ["exclude:vs named group 'G'", "exclude:vs named group 'G' + 'H'"])
 
       // nullMeasures: keys "nullm:<component>_<db>"
       map['nullm:chart_Derby'] = 'database rule: Derby returns the average of a DECIMAL(12,4) with scale 4, ' +
@@ -635,6 +635,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['group:', 'count:', 'int ', 'dec ', 'rl ', 'big '], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -733,6 +734,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['composite '], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -819,6 +821,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['mixed:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -912,6 +915,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['chart:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -1160,6 +1164,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['brush:', 'details:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -1168,6 +1173,176 @@ class VSSelPair_Spec extends Specification {
 
       where:
       db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Excluded charts (vsExclude): name -> [sheet, table, setup of the dimension, rows per point (as BRUSH_CHARTS),
+    * what is compared ('points': each point left with its count; 'total': the rows left, where the points differ
+    * on the two sides by the database rules of case and trailing blanks), the pair excluded together, expected
+    * values that do not follow from the rows per point (point or "p1 + p2" -> value)]. Excluding a point adds the
+    * negated condition of the point to the chart's own query (ChartVSAssemblyInfo.getZoomConditionList,
+    * ConditionUtil.negate: NOT cond OR col IS NULL, a NULL point gives IS NOT NULL); the chart is read again.
+    * Expected: the chart without the rows of the excluded points. The top 3 chart ranks again after the exclusion
+    * (ties keep the first month, as in CHARTS).
+    */
+   static final Map<String, List> EXCLUDE_CHARTS = [
+      'ts month': BRUSH_CHARTS['ts month'] + ['points', ['null', '2020-02-01 00:00'], [:]],
+      'ts weekOfYear': BRUSH_CHARTS['ts weekOfYear'] + ['points', ['null', '9'], [:]],
+      'ts hourOfDay': BRUSH_CHARTS['ts hourOfDay'] + ['points', ['null', '0'], [:]],
+      'ts month top 3 others': BRUSH_CHARTS['ts month top 3 others'] + ['points', ['null', "'Others'"], [
+         'null': "(11) 'Others'=2, 1999-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3",
+         '2020-02-01 00:00': "(20) 'Others'=2, 1999-12-01 00:00=1, 2020-03-01 00:00=3, null=14",
+         '2020-03-01 00:00': "(22) 'Others'=2, 1999-12-01 00:00=1, 2020-02-01 00:00=5, null=14",
+         "'Others'": '(22) 2020-02-01 00:00=5, 2020-03-01 00:00=3, null=14',
+         // after null is excluded the chart ranks again: Others is 2019-12 and 2021-01, 1999-12 is a point of its own
+         "null + 'Others'": '(9) 1999-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3']],
+      'dec': BRUSH_CHARTS['dec'] + ['points', ['null', '2.5'], [:]],
+      'rl': BRUSH_CHARTS['rl'] + ['points', ['null', '0.1'], [:]],
+      // VS values (selNull): abc 1, 2; ABC 3; 'abc ' 4; ' abc' 5; '' 6 (NULL on Oracle); a%c 7; a_c 8; O'Brien 9;
+      // the text 'null' 10; abd 11; NULL 12-25
+      'vs': ['pairStrings1_', 'vsEq_', { VSChartDimensionRef d, String id -> },
+         ["'abc'": '(2) 1, 2', "'ABC'": '(1) 3', "'abc '": '(1) 4', "' abc'": '(1) 5', "''": '(1) 6',
+          "'a%c'": '(1) 7', "'a_c'": '(1) 8', "'O'Brien'": '(1) 9', "'null'": '(1) 10', "'abd'": '(1) 11',
+          'null': '(14) 12-25'], 'total', ['null', "'abd'"], [:]],
+      'vs named group': BRUSH_CHARTS['vs named group'] + ['total', ["'G'", "'H'"], [:]],
+   ]
+
+   def 'exclude_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsExclude_' + db, 'exclude_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      EXCLUDE_CHARTS.eachWithIndex { e, n ->
+         String chart = e.key
+         List spec = e.value
+         Map<String, String> rows = spec[3]
+         String mode = spec[4]
+
+         // Oracle stores '' as NULL: product 6 is in the NULL point
+         if(db == 'Oracle' && rows.containsKey("''")) {
+            rows = rows.findAll { it.key != "''" } + ['null': '(15) 6, 12-25']
+         }
+
+         String name = 'vsExclude' + n + BRUSH_SHEETS[spec[0]] + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name, null, null) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            String id = cols.getAttribute(0).getName()
+            ChartVSAssembly assembly = new ChartVSAssembly(vs, 'C' + t)
+            assembly.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSChartDimensionRef dim = new VSChartDimensionRef((DataRef) c.clone())
+            dim.setGroupColumnValue(c.getName())
+            spec[2](dim, id)
+            assembly.getVSChartInfo().addXField(dim)
+            VSChartAggregateRef agg = new VSChartAggregateRef()
+            agg.setColumnValue(id)
+            agg.setFormulaValue('Count')
+            assembly.getVSChartInfo().addYField(agg)
+            vs.addAssembly(assembly)
+         }
+
+         vt.initVS(null)
+         ViewsheetSandbox box = sandbox(vt)
+         String measure = ((ChartVSAssembly) box.getViewsheet().getAssembly('CP')).getVSChartInfo().getYField(0)
+            .getFullName()
+         lines << chart + ' P: ' + chartPoints(box, 'CP', 'points')
+         lines << chart + ' M: ' + chartPoints(box, 'CM', 'points')
+         List<List<String>> excludes = rows.keySet().collect { [it] } + [spec[5]]
+
+         excludes.each { List<String> pts ->
+            String label = pts.join(' + ')
+            vt.initVS(null)
+            List<String> result = ['P', 'M'].collect { t ->
+               try {
+                  for(String point : pts) {
+                     DataSet data = (DataSet) sandbox(vt).getData('C' + t)
+                     Integer row = (0..<data.getRowCount()).find { pointKey(data.getData(0, it)) == point }
+
+                     if(row == null) {
+                        return 'no point ' + point
+                     }
+
+                     VSChartZoomEvent event = new VSChartZoomEvent()
+                     event.setChartName('C' + t)
+                     event.setRangeSelection(false)
+                     event.setExclude(true)
+                     event.setSelected(measure + '^INDEX:' + row)
+                     vt.viewsheetResource.zoomOnChart(event, vt.principal)
+                  }
+
+                  return chartPoints(sandbox(vt), 'C' + t, mode)
+               }
+               catch(Exception ex) {
+                  return error(ex)
+               }
+            }
+            box = sandbox(vt)
+
+            if(chartPath(box, 'CM') != 'memory') {
+               problems << chart + ' ' + label + ': the chart M is not computed in memory'
+            }
+
+            String expected = spec[6][label] ?: excluded(rows, pts, mode)
+            lines << judge(String.format('exclude %-22s %-34s %-7s', chart, label, chartPath(box, 'CP')),
+                           'exclude:' + chart + ' ' + label + '_' + db, result[0], result[1], expected, problems)
+
+            // the points left, for a chart compared by its total
+            if(mode == 'total') {
+               ['P', 'M'].each { t ->
+                  lines << '        ' + t + ' points left: ' + (result[0].startsWith('(') ?
+                     chartPoints(sandbox(vt), 'C' + t, 'points') : '')
+               }
+            }
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['exclude:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * The data of a chart of Count by one dimension: "(rows) point=count, ..." sorted by point ('points'), or
+    * "(rows)" ('total')
+    */
+   private static String chartPoints(ViewsheetSandbox box, String name, String mode) {
+      DataSet data = (DataSet) box.getData(name)
+      Map<String, Integer> counts = new TreeMap<>()
+
+      for(int r = 0; r < data.getRowCount(); r++) {
+         counts[pointKey(data.getData(0, r))] = ((Number) data.getData(1, r))?.intValue() ?: 0
+      }
+
+      return pointsText(counts, mode)
+   }
+
+   /**
+    * The expected chartPoints() after excluding pts: the points of rows ("(n) ids" per point) without pts
+    */
+   private static String excluded(Map<String, String> rows, List<String> pts, String mode) {
+      Map<String, Integer> counts = new TreeMap<>()
+      rows.each { k, v ->
+         if(!pts.contains(k)) {
+            counts[k] = (v =~ /^\((\d+)\)/)[0][1] as int
+         }
+      }
+
+      return pointsText(counts, mode)
+   }
+
+   private static String pointsText(Map<String, Integer> counts, String mode) {
+      String total = '(' + counts.values().sum(0) + ')'
+      return mode == 'total' ? total : total + ' ' + counts.collect { k, v -> k + '=' + v }.join(', ')
    }
 
    /**
@@ -1380,6 +1555,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['xtab:', 'xtotal:', 'xyear:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -1532,6 +1708,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['num:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -1672,6 +1849,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
+      unjudged(db, ['nullm:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -1813,6 +1991,7 @@ class VSSelPair_Spec extends Specification {
 
       String id = kind + '_' + db
       String reason = ALLOWED[id]
+      JUDGED << id
       String line = String.format('%-12s %-6s', kind, path) + ' P ' + pItems.keySet()[0] + ' -> ' + got[0] +
          ', M ' + mItems.keySet()[0] + ' -> ' + got[1]
       boolean off = got != want
@@ -1931,6 +2110,7 @@ class VSSelPair_Spec extends Specification {
    {
       boolean offExpected = expected != null && (a != expected || b != expected)
       String reason = ALLOWED[id]
+      JUDGED << id
       String line = head + ' ' + a
 
       if(a != b) {
@@ -1953,6 +2133,16 @@ class VSSelPair_Spec extends Specification {
       }
 
       return line
+   }
+
+   /**
+    * Report each ALLOWED entry of db whose key starts with one of prefixes (the keys of one case) and that judge()
+    * or selectOnly() never looked up: its point or item is no longer there, so the entry is outdated.
+    */
+   private static void unjudged(String db, List<String> prefixes, List<String> problems) {
+      ALLOWED.keySet().findAll { key ->
+         key.endsWith('_' + db) && prefixes.any { key.startsWith(it) } && !JUDGED.contains(key)
+      }.sort().each { problems << it + ': allowed (' + ALLOWED[it] + '), but this point or item is not checked' }
    }
 
    /**
