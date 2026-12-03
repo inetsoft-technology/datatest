@@ -135,7 +135,8 @@ class VSSelPair_Spec extends Specification {
 
    /**
     * the ALLOWED keys looked up by judge() and selectOnly(); an entry of a case that is never looked up (its point or
-    * item is gone) is reported by unjudged()
+    * item is gone) is reported by unjudged(). Shared by the iterations of all databases: a key ends with _&lt;db&gt;
+    * and unjudged() checks the keys of its own database only, so running one database alone checks that one.
     */
    static final Set<String> JUDGED = Collections.synchronizedSet(new HashSet<String>())
 
@@ -254,6 +255,8 @@ class VSSelPair_Spec extends Specification {
       String excludeGroup = '#83179: excluding the named group G (members abc and the blank) keeps its NULL rows: ' +
          'the OR <group> IS NULL that exclude adds becomes OR VS IS NULL on the raw column'
       put(excludeGroup, all - 'Oracle', ["exclude:vs named group 'G'", "exclude:vs named group 'G' + 'H'"])
+      // on Oracle, pushed, H is no longer a point after G is excluded (#83180): the pair G + H gives "no point 'H'"
+      // and checks nothing there until #83180 is fixed
       put(excludeGroup + "; #83180: on Oracle the negated member = '' is never true pushed, so only the NULL " +
           'rows are left', ['Oracle'], ["exclude:vs named group 'G'", "exclude:vs named group 'G' + 'H'"])
 
