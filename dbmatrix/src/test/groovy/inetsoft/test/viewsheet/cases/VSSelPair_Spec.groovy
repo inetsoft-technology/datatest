@@ -72,6 +72,7 @@ import inetsoft.web.viewsheet.event.ApplySelectionListEvent
 import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent
 import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent
+import inetsoft.web.viewsheet.event.chart.VSChartZoomEvent
 import org.springframework.test.context.ContextConfiguration
 import spock.lang.Specification
 
@@ -105,7 +106,8 @@ import java.text.SimpleDateFormat
  * by date levels on the two tables (CHARTS). brush brushes every point of a chart and takes its Show Details
  * (BRUSH_CHARTS). crosstabTotal compares crosstabs with totals, subtotals, Top N and Others (CROSSTABS).
  * selNumbers selects every item of selection lists on number columns (SEL_NUMBERS). nullMeasures aggregates a
- * measure with NULLs in charts and crosstabs (NULL_COMPONENTS, NULL_EXPECTED).
+ * measure with NULLs in charts and crosstabs (NULL_COMPONENTS, NULL_EXPECTED). exclude excludes chart points, one
+ * at a time and two together (EXCLUDE_CHARTS).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
@@ -238,6 +240,22 @@ class VSSelPair_Spec extends Specification {
       num(merged + ' (Oracle NUMBER(19))', 'Oracle', 'big', ['9007199254740992', '9007199254740993'])
       num(merged + ' (PostgreSQL BIGINT expression, as on Oracle)', 'PostgreSQL', 'big',
           ['9007199254740992', '9007199254740993'])
+
+      // exclude: keys "exclude:<chart> <point or p1 + p2>_<db>"
+      put(weeks.replace('brushed rows', 'rows left'), ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'],
+          ['1', '9', '10', 'null', 'null + 9'].collect { 'exclude:ts weekOfYear ' + it })
+      put('#78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; ' +
+          'pushed on MySQL, SQL Server), so excluding abc also removes ABC and there is no ABC point', all,
+          ["exclude:vs 'abc'", "exclude:vs 'ABC'"])
+      put("database rule: the database ignores trailing blanks, so 'abc ' is not a point of its own pushed",
+          ['Derby', 'SQLServer', 'DB2'], ["exclude:vs 'abc '", "exclude:vs named group 'abc '"])
+      put(caseRule + ': excluding H also removes abc in memory (and pushed on MySQL, SQL Server)', all,
+          ["exclude:vs named group 'H'"])
+      String excludeGroup = '#83179: excluding the named group G (members abc and the blank) keeps its NULL rows: ' +
+         'the OR <group> IS NULL that exclude adds becomes OR VS IS NULL on the raw column'
+      put(excludeGroup, all - 'Oracle', ["exclude:vs named group 'G'", "exclude:vs named group 'G' + 'H'"])
+      put(excludeGroup + "; #83180: on Oracle the negated member = '' is never true pushed, so only the NULL " +
+          'rows are left', ['Oracle'], ["exclude:vs named group 'G'", "exclude:vs named group 'G' + 'H'"])
 
       // nullMeasures: keys "nullm:<component>_<db>"
       map['nullm:chart_Derby'] = 'database rule: Derby returns the average of a DECIMAL(12,4) with scale 4, ' +
@@ -1152,6 +1170,176 @@ class VSSelPair_Spec extends Specification {
 
       where:
       db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Excluded charts (vsExclude): name -> [sheet, table, setup of the dimension, rows per point (as BRUSH_CHARTS),
+    * what is compared ('points': each point left with its count; 'total': the rows left, where the points differ
+    * on the two sides by the database rules of case and trailing blanks), the pair excluded together, expected
+    * values that do not follow from the rows per point (point or "p1 + p2" -> value)]. Excluding a point adds the
+    * negated condition of the point to the chart's own query (ChartVSAssemblyInfo.getZoomConditionList,
+    * ConditionUtil.negate: NOT cond OR col IS NULL, a NULL point gives IS NOT NULL); the chart is read again.
+    * Expected: the chart without the rows of the excluded points. The top 3 chart ranks again after the exclusion
+    * (ties keep the first month, as in CHARTS).
+    */
+   static final Map<String, List> EXCLUDE_CHARTS = [
+      'ts month': BRUSH_CHARTS['ts month'] + ['points', ['null', '2020-02-01 00:00'], [:]],
+      'ts weekOfYear': BRUSH_CHARTS['ts weekOfYear'] + ['points', ['null', '9'], [:]],
+      'ts hourOfDay': BRUSH_CHARTS['ts hourOfDay'] + ['points', ['null', '0'], [:]],
+      'ts month top 3 others': BRUSH_CHARTS['ts month top 3 others'] + ['points', ['null', "'Others'"], [
+         'null': "(11) 'Others'=2, 1999-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3",
+         '2020-02-01 00:00': "(20) 'Others'=2, 1999-12-01 00:00=1, 2020-03-01 00:00=3, null=14",
+         '2020-03-01 00:00': "(22) 'Others'=2, 1999-12-01 00:00=1, 2020-02-01 00:00=5, null=14",
+         "'Others'": '(22) 2020-02-01 00:00=5, 2020-03-01 00:00=3, null=14',
+         // after null is excluded the chart ranks again: Others is 2019-12 and 2021-01, 1999-12 is a point of its own
+         "null + 'Others'": '(9) 1999-12-01 00:00=1, 2020-02-01 00:00=5, 2020-03-01 00:00=3']],
+      'dec': BRUSH_CHARTS['dec'] + ['points', ['null', '2.5'], [:]],
+      'rl': BRUSH_CHARTS['rl'] + ['points', ['null', '0.1'], [:]],
+      // VS values (selNull): abc 1, 2; ABC 3; 'abc ' 4; ' abc' 5; '' 6 (NULL on Oracle); a%c 7; a_c 8; O'Brien 9;
+      // the text 'null' 10; abd 11; NULL 12-25
+      'vs': ['pairStrings1_', 'vsEq_', { VSChartDimensionRef d, String id -> },
+         ["'abc'": '(2) 1, 2', "'ABC'": '(1) 3', "'abc '": '(1) 4', "' abc'": '(1) 5', "''": '(1) 6',
+          "'a%c'": '(1) 7', "'a_c'": '(1) 8', "'O'Brien'": '(1) 9', "'null'": '(1) 10', "'abd'": '(1) 11',
+          'null': '(14) 12-25'], 'total', ['null', "'abd'"], [:]],
+      'vs named group': BRUSH_CHARTS['vs named group'] + ['total', ["'G'", "'H'"], [:]],
+   ]
+
+   def 'exclude_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsExclude_' + db, 'exclude_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      EXCLUDE_CHARTS.eachWithIndex { e, n ->
+         String chart = e.key
+         List spec = e.value
+         Map<String, String> rows = spec[3]
+         String mode = spec[4]
+
+         // Oracle stores '' as NULL: product 6 is in the NULL point
+         if(db == 'Oracle' && rows.containsKey("''")) {
+            rows = rows.findAll { it.key != "''" } + ['null': '(15) 6, 12-25']
+         }
+
+         String name = 'vsExclude' + n + BRUSH_SHEETS[spec[0]] + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name, null, null) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            String id = cols.getAttribute(0).getName()
+            ChartVSAssembly assembly = new ChartVSAssembly(vs, 'C' + t)
+            assembly.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSChartDimensionRef dim = new VSChartDimensionRef((DataRef) c.clone())
+            dim.setGroupColumnValue(c.getName())
+            spec[2](dim, id)
+            assembly.getVSChartInfo().addXField(dim)
+            VSChartAggregateRef agg = new VSChartAggregateRef()
+            agg.setColumnValue(id)
+            agg.setFormulaValue('Count')
+            assembly.getVSChartInfo().addYField(agg)
+            vs.addAssembly(assembly)
+         }
+
+         vt.initVS(null)
+         ViewsheetSandbox box = sandbox(vt)
+         String measure = ((ChartVSAssembly) box.getViewsheet().getAssembly('CP')).getVSChartInfo().getYField(0)
+            .getFullName()
+         lines << chart + ' P: ' + chartPoints(box, 'CP', 'points')
+         lines << chart + ' M: ' + chartPoints(box, 'CM', 'points')
+         List<List<String>> excludes = rows.keySet().collect { [it] } + [spec[5]]
+
+         excludes.each { List<String> pts ->
+            String label = pts.join(' + ')
+            vt.initVS(null)
+            List<String> result = ['P', 'M'].collect { t ->
+               try {
+                  for(String point : pts) {
+                     DataSet data = (DataSet) sandbox(vt).getData('C' + t)
+                     Integer row = (0..<data.getRowCount()).find { pointKey(data.getData(0, it)) == point }
+
+                     if(row == null) {
+                        return 'no point ' + point
+                     }
+
+                     VSChartZoomEvent event = new VSChartZoomEvent()
+                     event.setChartName('C' + t)
+                     event.setRangeSelection(false)
+                     event.setExclude(true)
+                     event.setSelected(measure + '^INDEX:' + row)
+                     vt.viewsheetResource.zoomOnChart(event, vt.principal)
+                  }
+
+                  return chartPoints(sandbox(vt), 'C' + t, mode)
+               }
+               catch(Exception ex) {
+                  return error(ex)
+               }
+            }
+            box = sandbox(vt)
+
+            if(chartPath(box, 'CM') != 'memory') {
+               problems << chart + ' ' + label + ': the chart M is not computed in memory'
+            }
+
+            String expected = spec[6][label] ?: excluded(rows, pts, mode)
+            lines << judge(String.format('exclude %-22s %-34s %-7s', chart, label, chartPath(box, 'CP')),
+                           'exclude:' + chart + ' ' + label + '_' + db, result[0], result[1], expected, problems)
+
+            // the points left, for a chart compared by its total
+            if(mode == 'total') {
+               ['P', 'M'].each { t ->
+                  lines << '        ' + t + ' points left: ' + (result[0].startsWith('(') ?
+                     chartPoints(sandbox(vt), 'C' + t, 'points') : '')
+               }
+            }
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['exclude:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * The data of a chart of Count by one dimension: "(rows) point=count, ..." sorted by point ('points'), or
+    * "(rows)" ('total')
+    */
+   private static String chartPoints(ViewsheetSandbox box, String name, String mode) {
+      DataSet data = (DataSet) box.getData(name)
+      Map<String, Integer> counts = new TreeMap<>()
+
+      for(int r = 0; r < data.getRowCount(); r++) {
+         counts[pointKey(data.getData(0, r))] = ((Number) data.getData(1, r))?.intValue() ?: 0
+      }
+
+      return pointsText(counts, mode)
+   }
+
+   /**
+    * The expected chartPoints() after excluding pts: the points of rows ("(n) ids" per point) without pts
+    */
+   private static String excluded(Map<String, String> rows, List<String> pts, String mode) {
+      Map<String, Integer> counts = new TreeMap<>()
+      rows.each { k, v ->
+         if(!pts.contains(k)) {
+            counts[k] = (v =~ /^\((\d+)\)/)[0][1] as int
+         }
+      }
+
+      return pointsText(counts, mode)
+   }
+
+   private static String pointsText(Map<String, Integer> counts, String mode) {
+      String total = '(' + counts.values().sum(0) + ')'
+      return mode == 'total' ? total : total + ' ' + counts.collect { k, v -> k + '=' + v }.join(', ')
    }
 
    /**
