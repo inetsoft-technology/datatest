@@ -1,8 +1,8 @@
 ticks P: '__null__::12', '__null__::13', '__null__::14', '__null__::15', '__null__::16', '__null__::17', '__null__::18', '__null__::19', '__null__::20', '__null__::21', '__null__::22', '__null__::23', '__null__::24', '__null__::25', '::6', ' abc::5', 'a%c::7', 'a_c::8', 'abc::1', 'abc::2', 'ABC::3', 'abc ::4', 'abd::11', 'null::10', 'O'Brien::9'
 ticks M: '__null__::12', '__null__::13', '__null__::14', '__null__::15', '__null__::16', '__null__::17', '__null__::18', '__null__::19', '__null__::20', '__null__::21', '__null__::22', '__null__::23', '__null__::24', '__null__::25', '::6', ' abc::5', 'a%c::7', 'a_c::8', 'abc::1', 'abc::2', 'ABC::3', 'abc ::4', 'abd::11', 'null::10', 'O'Brien::9'
 composite 12..13   memory (2) 12, 13
-composite 25..6    memory (0)  | expected (2) 6, 25 | #82974: the tick of a '' row keeps its separator now, but the range treats '' as NULL: the last NULL tick .. '' selects nothing, '' .. ' abc' also selects the NULL rows
-composite 6..5     memory (16) 5, 6, 12-25 | expected (2) 5, 6 | #82974: the tick of a '' row keeps its separator now, but the range treats '' as NULL: the last NULL tick .. '' selects nothing, '' .. ' abc' also selects the NULL rows
+composite 25..6    memory (2) 6, 25
+composite 6..5     memory (2) 5, 6
 composite 5..8     memory (3) 5, 7, 8
 composite 1..3     memory (3) 1-3
 composite 2..4     memory (3) 2-4

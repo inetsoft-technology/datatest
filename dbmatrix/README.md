@@ -149,25 +149,21 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | #78887 / #79386 内存不区分大小写，下推按库排序规则；尾部空格、SQL Server 不区分大小写（数据库规则） | selNull 'abc'、'ABC'；mixedMerge vs abc |
 | 数据库规则：下推的列表是 SELECT DISTINCT，按库的排序规则把项合并，内存列表里有、下推列表里没有 | MySQL、SQL Server 的 'ABC'；Derby、DB2、SQL Server 的 'abc ' |
 | 数据库规则（#82382）：在库里分组按库的大小写、尾部空格规则，内存忽略大小写、保留尾部空格；Informix 上选择在内存执行（#82642），'ABC' 也选中 abc 组 | selAgg 的分组项和计数项（MySQL 以外） |
-| #82976 聚合列的项是 double，BIGINT 求和超过 2^53、位数多的平均值选中后没有行；PostgreSQL 上下推查询失败 | selAgg：big sum（7 个库）；Oracle、MySQL 的平均值，DB2 的 dec average；PostgreSQL 除 rl sum 外 |
-| #82974 区间把第一列的 `''` 当成 NULL（刻度的分隔符已修好）：NULL 刻度到 `''` 一行也选不出，`''` 到 ` abc` 多出 NULL 行 | compositeSlider 25..6、6..5（Oracle 以外） |
+| #82976 聚合列的项是 double：位数多的平均值选中后没有行；BIGINT 求和超过 2^53 时下推已正确，内存一侧的项（double）选中后没有行 | selAgg：big sum（7 个库）；Oracle、MySQL 的平均值，DB2 的 dec average |
+| #82976 修复带来的回归：REAL 聚合的项改按数值绑定（原来按字符串），下推选中后没有行 | selAgg：rl sum（PostgreSQL）、rl average（DB2） |
 | 拆分执行：VS = abc 在 SQL（按库规则），E = abc 在内存，结果是两者都保留的行 | mixedMerge both abc（Oracle、PostgreSQL、Derby、DB2） |
 | #82200 WeekOfYear 下推用各库自己的周函数 | chartDate ts weekOfYear（Oracle、MySQL、PostgreSQL、SQL Server、DB2） |
 | 数据库规则：DB2 上整数列的平均取整（同 #76921，已拒绝） | chartDate 不带排名的图表（DB2） |
 | #82200（同上） | brush、show details：ts weekOfYear（Oracle、MySQL、PostgreSQL、SQL Server、DB2） |
-| #83008 非整数点按 BETWEEN v±0.0001 brush，DB2 精确比较时选中相邻值 | brush dec（DB2） |
-| #83007 整数值点用 `=` 和字符串值，PostgreSQL 查询失败 | brush dec、rl（PostgreSQL） |
 | #78887 / #82382 named group 成员的大小写、尾部空格按库规则 | brush vs named group（7 个库） |
 | 数据库规则：DB2 上整数列的平均取整（同 #76921） | crosstabTotal average, no totals、year average, no totals（DB2） |
-| #83022 聚合不下推时日期级别失效，每个时间戳一行 | crosstabTotal year average, totals（7 个库） |
-| #83026 数值 SQL 表达式列上 `=` 的值按字符串绑定，PostgreSQL 查询失败、MySQL 按 double 比较 | selNumbers 的 int、dec、rl、big（PostgreSQL，每一项），big 9007199254740992（MySQL） |
-| #83027 Oracle NUMBER(19) 超过 2^53 的相邻值在列表里合成一项 | selNumbers big 9007199254740992、9007199254740993（Oracle） |
-| #83028 列类型 float、MySQL 返回 double，选中值转成 float 后不在列表里，选择被丢掉 | selNumbers rl（MySQL 上 -0.1、0.1、0.15、0.3333333、2.718） |
+| #83027 超过 2^53 的相邻值在列表里合成一项，两边保留的不同 | selNumbers big 9007199254740992、9007199254740993（Oracle NUMBER(19)、PostgreSQL BIGINT 表达式） |
+| #83055（PostgreSQL 已修好，DB2 未修好）：REAL 表达式列上的 Float 值按 Float 绑定，DB2 把 REAL 提升为 DOUBLE 比较，0.1 等不相等；#83026 修复前按字符串绑定能匹配 | selNumbers rl（DB2 上 -0.1、0.1、0.15、0.3333333、2.718） |
 | 数据库规则：Derby 上 DECIMAL 的平均截到 4 位小数 | nullMeasures chart（Derby） |
 
-基线和上表对应 stylebi main community `7de2cc5c2c`（2026-12-02 构建）。#82639、#82640、#82643、#82645、#82975、#82977、#82978、#83009 已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
+基线和上表对应 stylebi main community `6ed9cd483b`（2026-12-03 构建）。#82639、#82640、#82643、#82645、#82974、#82975、#82977、#82978、#83007、#83008、#83009、#83022、#83026、#83028 已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
 
-`ALLOWED` 的条目按点、按项逐个列出（`brush:<图> <点>_<库>`、`num:<列> <项>_<库>` 等），一个条目只对应一个已知差异；没有条目的差异、不再有差异的条目、对应的点或项已不存在（从没被判定）的条目都让用例失败。PostgreSQL 的 `brush`、`selNumbers` 基线里有 `error Exception: Failed to execute query ...` 行（#83007、#83026）：这两个 bug 修复后这些行会变成正确的行，用例因条目不再有差异而失败，届时删掉对应条目、重新生成这两个库的 `summary.txt`。
+`ALLOWED` 的条目按点、按项逐个列出（`brush:<图> <点>_<库>`、`num:<列> <项>_<库>` 等），一个条目只对应一个已知差异；没有条目的差异、不再有差异的条目、对应的点或项已不存在（从没被判定）的条目都让用例失败。
 
 Informix 不支持 max rows，viewsheet 运行时在绑定表上加的镜像表不合并（`MirrorQuery.isSourceMergeable`），P 也在内存计算，summary 里 P 显示 memory（#82642，待开发答复）。
 

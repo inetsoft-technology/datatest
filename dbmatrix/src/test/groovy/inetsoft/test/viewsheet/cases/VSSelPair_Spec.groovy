@@ -170,20 +170,20 @@ class VSSelPair_Spec extends Specification {
       put(grouping, ['SQLServer'], ["count:'4'"])
       put(grouping + '; on Informix the selection on the grouped rows runs in memory (#82642), where \'ABC\' ' +
           'also matches the group abc', ['Informix'], ["group:'ABC'", "group:'abc'", "group:'abc '", "count:'1'"])
-      String aggItem = '#82976: the item of an aggregated column is a double; a sum above 2^53 or an average ' +
-         'with more digits does not equal the aggregate, so selecting it keeps no row'
-      put(aggItem, all, ['big sum'])
+      String aggItem = '#82976: the item of an aggregated column is a double; an average with more digits does ' +
+         'not equal the aggregate, so selecting it keeps no row'
+      put('#82976 (partly fixed): the pushed item of a sum above 2^53 is exact now; in memory the sum is the ' +
+          'double 5.404319552844595E16 and selecting that item keeps no row', all, ['big sum'])
       put(aggItem, ['Oracle', 'MySQL'], ['big average', 'int average', 'dec average'])
       put(aggItem, ['DB2'], ['dec average'])
-      put('#82976: on PostgreSQL the pushed query of a selection on an aggregated number column fails (only the ' +
-          'REAL sum, a Float item, works)', ['PostgreSQL'], ['int sum', 'int average', 'dec sum', 'dec average',
-                                                          'rl average', 'big average'])
+      // (the PostgreSQL query failures of #82976 are fixed in community 6ed9cd483b: their entries were removed)
+      String realAgg = '#82976 (regression of its fix): the item of a REAL aggregate is bound as a number now, ' +
+         'not as a string; the pushed selection keeps no row (PostgreSQL REAL sum 4.8013334, DB2 REAL average)'
+      put(realAgg, ['PostgreSQL'], ['rl sum'])
+      put(realAgg, ['DB2'], ['rl average'])
 
       // compositeSlider: keys "composite <first>..<last>_<db>" (#82975, ranges by the database collation, fixed:
-      // the range runs in memory)
-      put("#82974: the tick of a '' row keeps its separator now, but the range treats '' as NULL: the last NULL " +
-          "tick .. '' selects nothing, '' .. ' abc' also selects the NULL rows", all - 'Oracle',
-          ['composite 25..6', 'composite 6..5'])
+      // the range runs in memory; #82974, the '' tick, fixed in community 6ed9cd483b)
 
       // chartDate: keys "chart:<chart>_<db>"
       put('#82200: Week of Year pushed is the database\'s own week function (Oracle WW, PostgreSQL ISO week, ' +
@@ -204,12 +204,8 @@ class VSSelPair_Spec extends Specification {
       brush(weeks, ['MySQL', 'SQLServer', 'DB2'], 'ts weekOfYear', ['1', '53'])
       brush(weeks, ['Oracle'], 'ts weekOfYear', ['1', '9', '10', '53'])
       brush(weeks, ['PostgreSQL'], 'ts weekOfYear', ['1', '52', '53'])
-      brush('#83008: a point with a fraction is brushed as BETWEEN v-0.0001 AND v+0.0001; DB2 compares the ' +
-            'decimals exactly and also selects 2.4999 and 2.5001', ['DB2'], 'dec', ['2.4999', '2.5', '2.5001'])
-      String whole = '#83007 (most likely #83026): a whole-number point of a numeric SQL expression column is ' +
-         'brushed with = and a string value; the PostgreSQL query fails'
-      brush(whole, ['PostgreSQL'], 'dec', ['0', '1', '100'])
-      brush(whole, ['PostgreSQL'], 'rl', ['0', '1', '10000000000'])
+      // (#83008, DB2 decimal points brushed with a margin of 0.0001, and #83007, PostgreSQL whole-number points,
+      // are fixed in community 6ed9cd483b: their entries were removed)
       // named groups G = abc, '' and H = ABC, abd (#83009, the empty member pushed as is null, fixed)
       String caseRule = '#78887 / #82382: in memory the members are compared ignoring case (G and H both match ' +
          'abc and ABC); pushed they follow the database collation'
@@ -224,32 +220,24 @@ class VSSelPair_Spec extends Specification {
       // crosstabTotal: keys "xtab:<crosstab>_<db>" (the cells) and "xtotal:<crosstab>_<db>" (the total rows)
       map['xtab:average, no totals_DB2'] = 'database rule: DB2 returns the average of an integer column ' +
          '(PRODUCT_ID) pushed as an integer (as in #76921, rejected); in memory it is a double'
-      put('#83022: a crosstab whose aggregate is not pushed (Average with totals) looks up the row header ' +
-          'Year(TS) as the raw TS column: one row per timestamp, labelled by its year', all,
-          ['xyear:year average, totals'])
+      // (#83022, the row header Year(TS) of a crosstab whose aggregate is not pushed, is fixed in community
+      // 6ed9cd483b: its entries were removed)
       map['xyear:year average, no totals_DB2'] = map['xtab:average, no totals_DB2']
 
       // selNumbers: keys "num:<column> <item>_<db>", one per item that differs
       def num = { String reason, String db, String col, List<String> items ->
          items.each { map['num:' + col + ' ' + it + '_' + db] = reason }
       }
-      String text = '#83026: an = condition on a numeric SQL expression column is bound as a string through the ' +
-         'runtime mirror; the PostgreSQL query fails'
-      num(text, 'PostgreSQL', 'int', ['-1', '-2147483647', '-5', '0', '1', '100', '2147483647', '7', '99'])
-      num(text, 'PostgreSQL', 'dec', ['-0.0001', '-2.5', '0', '0.1', '1', '100', '12345678.9999', '2.4999', '2.5',
-                                      '2.5001'])
-      num(text, 'PostgreSQL', 'rl', ['-0.1', '0', '0.1', '0.15', '0.3333333', '0.5', '1', '100.25', '10000000000',
-                                     '2.718'])
-      num(text, 'PostgreSQL', 'big', ['-1', '-9007199254740993', '0', '1', '9007199254740991', '9007199254740992',
-                                      '9007199254740993', '9007199254740994', '9007199254740995',
-                                      '9223372036854775807'])
-      num('#83028: the column is float, MySQL returns doubles; the selected value converted to float is not in ' +
-          'the list and the selection is dropped (all rows)', 'MySQL', 'rl',
-          ['-0.1', '0.1', '0.15', '0.3333333', '2.718'])
-      num('#83026: the value is bound as a string, MySQL compares it as a double and also selects 2^53+1', 'MySQL',
-          'big', ['9007199254740992'])
-      num('#83027: Oracle NUMBER(19) above 2^53: the list shows 2^53 and 2^53+1 as one item, pushed and in ' +
-          'memory keep different ones', 'Oracle', 'big', ['9007199254740992', '9007199254740993'])
+      // (#83026, values bound as strings through the runtime mirror, and #83028, MySQL float items dropped, are
+      // fixed in community 6ed9cd483b: their entries were removed)
+      num('#83055 (fixed on PostgreSQL, not on DB2): the Float value on a REAL SQL expression column is bound as ' +
+          'a Float, DB2 compares the REAL as a DOUBLE and 0.1 and the like do not match (bound as a string ' +
+          'before #83026, it matched)', 'DB2', 'rl', ['-0.1', '0.1', '0.15', '0.3333333', '2.718'])
+      String merged = '#83027: above 2^53 the list shows 2^53 and 2^53+1 as one item, pushed and in memory keep ' +
+         'different ones'
+      num(merged + ' (Oracle NUMBER(19))', 'Oracle', 'big', ['9007199254740992', '9007199254740993'])
+      num(merged + ' (PostgreSQL BIGINT expression, as on Oracle)', 'PostgreSQL', 'big',
+          ['9007199254740992', '9007199254740993'])
 
       // nullMeasures: keys "nullm:<component>_<db>"
       map['nullm:chart_Derby'] = 'database rule: Derby returns the average of a DECIMAL(12,4) with scale 4, ' +
