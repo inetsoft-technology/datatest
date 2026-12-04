@@ -368,17 +368,13 @@ class VSSelPair_Spec extends Specification {
     */
    private List<Object> recordingMocks(ApplicationContext context) {
       if(recording == null) {
-         recording = context.getBeanDefinitionNames().collect { String name ->
-            try {
-               return context.getBean(name)
-            }
-            catch(Exception ignore) {
-               return null
-            }
-         }.findAll {
-            it != null && Mockito.mockingDetails(it).isMock() &&
-               !Mockito.mockingDetails(it).getMockCreationSettings().isStubOnly()
+         // singletons only, without creating lazy or prototype beans
+         Map<String, Object> mocks = context.getBeansOfType(Object, false, false).findAll {
+            Mockito.mockingDetails(it.value).isMock() &&
+               !Mockito.mockingDetails(it.value).getMockCreationSettings().isStubOnly()
          }
+         println 'Mocks whose invocations are cleared after each case: ' + mocks.keySet().sort()
+         recording = mocks.values().toList()
       }
 
       return recording
