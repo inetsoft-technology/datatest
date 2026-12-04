@@ -77,6 +77,12 @@ import inetsoft.uql.viewsheet.graph.VSChartAggregateRef
 import inetsoft.uql.viewsheet.graph.VSChartDimensionRef
 import inetsoft.uql.viewsheet.graph.VSChartInfo
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo
+import inetsoft.uql.viewsheet.internal.CustomPeriods
+import inetsoft.uql.viewsheet.internal.DateComparisonInfo
+import inetsoft.uql.viewsheet.internal.DateComparisonInterval
+import inetsoft.uql.viewsheet.internal.DatePeriod
+import inetsoft.uql.viewsheet.internal.StandardPeriods
 import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.VSUtil
 import inetsoft.util.Tool
@@ -205,24 +211,46 @@ class VSSelPair_Spec extends Specification {
       // the range runs in memory; #82974, the '' tick, fixed in community 6ed9cd483b)
 
       // chartDate: keys "chart:<chart>_<db>"
-      put('#82200: Week of Year pushed is the database\'s own week function (Oracle WW, PostgreSQL ISO week, ' +
-          'MySQL week()+1, SQL Server / DB2 week 53 at the end of December), in memory Sunday-based weeks',
-          ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'], ['chart:ts weekOfYear'])
+      // (#82200, Week of Year pushed with the database's own week function, agrees in community 9200552005: its
+      // entries were removed)
       put('database rule: DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in #76921, ' +
           'rejected); in memory the average is a double (ranked charts are computed in memory on DB2)', ['DB2'],
           ['year', 'quarter', 'month', 'week', 'day', 'hour', 'quarterOfYear', 'monthOfYear', 'weekOfYear',
            'dayOfMonth', 'dayOfWeek', 'hourOfDay'].collect { 'chart:ts ' + it } +
-          ['month', 'day', 'dayOfWeek'].collect { 'chart:dt ' + it })
+          ['month', 'week', 'day', 'dayOfWeek'].collect { 'chart:dt ' + it })
+      String dateWeek = '#83278: SQL Server\'s week expression subtracts a number from the date (date - datepart(dw) ' +
+         '+ 1), which SQL Server refuses for a DATE column: the pushed query fails'
+      put(dateWeek, ['SQLServer'], ['chart:dt week'])
+
+      // dateCompare: keys "dc:<table> <case>_<db>"
+      String two = 'two charts: week prev 1 to 03-01 after year prev 1 to 02-29'
+      String leak = '#83276: the first chart\'s date comparison stays on the shared worksheet table, so the second ' +
+         'chart bound to it has both (no 03-01 rows; also in memory on Informix); the charts on the mirror M are right'
+      put(leak, all - ['DB2', 'SQLServer'], ['dc:ts ' + two, 'dc:dt ' + two])
+      put(leak, ['SQLServer'], ['dc:ts ' + two])
+      put(dateWeek + ' (the comparison groups by Week(DT))', ['SQLServer'], ['dc:dt week prev 1 to 03-01',
+                                                                        'dc:dt ' + two])
+      String custom = '#83277: a custom period ends at 00:00 of its end day, the rest of the end day is left out ' +
+         '(12-31 23:59:59, 03-01 00:00:00.500 and 13:45:30)'
+      put(custom, all - 'DB2', ['dc:ts custom 12-31, 02-29..03-01'])
+      put(custom + '; on Oracle DATE has a time of day: 03-01 23:59:59 is left out', ['Oracle'],
+          ['dc:dt custom 12-31, 02-29..03-01'])
+      String db2Avg = 'database rule: DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as ' +
+         'in #76921, rejected); in memory the average is a double'
+      put(db2Avg, ['DB2'], ['month prev 1 excl 03-01', 'week prev 1 to 03-01', 'month prev 2 mtd 03-01',
+                            'month prev 2 same day 02-29'].collect { 'dc:ts ' + it } +
+          ['year prev 1 to 02-29', 'month prev 1 excl 03-01', 'week prev 1 to 03-01', 'month prev 2 mtd 03-01',
+           'year prev 1 ytd 03-01', 'month prev 2 same day 02-29', 'custom 12-31, 02-29..03-01'].collect {
+             'dc:dt ' + it })
+      put(custom + '; ' + db2Avg, ['DB2'], ['dc:ts custom 12-31, 02-29..03-01'])
+      put(leak + '; ' + db2Avg, ['DB2'], ['dc:ts ' + two, 'dc:dt ' + two])
 
       // brush: keys "brush:<chart> <point>_<db>" and "details:<chart> <point>_<db>", one per point that differs
       def brush = { String reason, List<String> dbs, String chart, List<String> points ->
          dbs.each { db -> points.each { pt -> ['brush:', 'details:'].each { map[it + chart + ' ' + pt + '_' + db] = reason } } }
       }
-      String weeks = "#82200: Week of Year pushed is the database's own week function, so the points and the " +
-         'brushed rows differ from the Sunday-based weeks in memory'
-      brush(weeks, ['MySQL', 'SQLServer', 'DB2'], 'ts weekOfYear', ['1', '53'])
-      brush(weeks, ['Oracle'], 'ts weekOfYear', ['1', '9', '10', '53'])
-      brush(weeks, ['PostgreSQL'], 'ts weekOfYear', ['1', '52', '53'])
+      // (#82200, Week of Year points and rows by the database's own week function, agrees in community
+      // 9200552005: its entries were removed, here and in exclude)
       // (#83008, DB2 decimal points brushed with a margin of 0.0001, and #83007, PostgreSQL whole-number points,
       // are fixed in community 6ed9cd483b: their entries were removed)
       // named groups G = abc, '' and H = ABC, abd (#83009, the empty member pushed as is null, fixed)
@@ -259,8 +287,6 @@ class VSSelPair_Spec extends Specification {
           ['9007199254740992', '9007199254740993'])
 
       // exclude: keys "exclude:<chart> <point or p1 + p2>_<db>"
-      put(weeks.replace('brushed rows', 'rows left'), ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'],
-          ['1', '9', '10', 'null', 'null + 9'].collect { 'exclude:ts weekOfYear ' + it })
       put('#78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; ' +
           'pushed on MySQL, SQL Server), so excluding abc also removes ABC and there is no ABC point', all,
           ["exclude:vs 'abc'", "exclude:vs 'ABC'"])
@@ -898,6 +924,8 @@ class VSSelPair_Spec extends Specification {
       'ts month top 4': ['ts', XConstants.MONTH_DATE_GROUP, [XCondition.TOP_N, 4, false], '1999-12-01 00:00|1|9|9, 2020-02-01 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, null|14|259|18.5'],
       'ts month bottom 2 others': ['ts', XConstants.MONTH_DATE_GROUP, [XCondition.BOTTOM_N, 2, true], '1999-12-01 00:00|1|9|9, 2019-12-01 00:00|1|7|7, Others|23|309|13.435'],
       'dt month': ['dt', XConstants.MONTH_DATE_GROUP, null, '1999-12-01 00:00|1|7|7, 2019-12-01 00:00|1|5|5, 2020-02-01 00:00|5|23|4.6, 2020-03-01 00:00|2|14|7, 2020-12-01 00:00|1|11|11, 2021-01-01 00:00|1|6|6, null|14|259|18.5'],
+      // Week on a DATE column: SQL Server's week expression subtracts a number from the date
+      'dt week': ['dt', XConstants.WEEK_DATE_GROUP, null, '1999-12-26 00:00|1|7|7, 2019-12-29 00:00|1|5|5, 2020-02-23 00:00|5|23|4.6, 2020-03-01 00:00|2|14|7, 2020-12-27 00:00|2|17|8.5, null|14|259|18.5'],
       'dt day': ['dt', XConstants.DAY_DATE_GROUP, null, '1999-12-31 00:00|1|7|7, 2019-12-31 00:00|1|5|5, 2020-02-28 00:00|1|8|8, 2020-02-29 00:00|4|15|3.75, 2020-03-01 00:00|2|14|7, 2020-12-31 00:00|1|11|11, 2021-01-01 00:00|1|6|6, null|14|259|18.5'],
       'dt dayOfWeek': ['dt', XConstants.DAY_OF_WEEK_DATE_GROUP, null, '1|2|14|7, 3|1|5|5, 5|1|11|11, 6|3|21|7, 7|4|15|3.75, null|14|259|18.5'],
       'int all': ['int', null, null, '5|2147483860|429496772'],
@@ -964,6 +992,210 @@ class VSSelPair_Spec extends Specification {
    }
 
    /**
+    * Date comparisons (vsDateCompare): name -> [table (CHART_TABLES), periods, interval [level, context level,
+    * granularity], expected rows]. Periods: [date level, previous count, end day, inclusive] for standard periods
+    * (the end day fixed, not today), a list of [start, end] days for custom ones. The comparison shows the values
+    * (no change). Each chart is Count, Sum and Average of PRODUCT_ID by the date at day level, which the comparison
+    * regroups; its conditions (a BETWEEN per period, ANDed with the interval's) go to the bound table's pre
+    * conditions. The data is that of CHARTS (TS and DT of RANGES).
+    */
+   static final Map<String, List> DC_CHARTS = [
+      'year prev 1 to 02-29': [[XConstants.YEAR_DATE_GROUP, 1, '2020-02-29', true],
+                               [DateComparisonInfo.ALL, null, DateComparisonInfo.MONTH]],
+      'year prev 1 to 02-28': [[XConstants.YEAR_DATE_GROUP, 1, '2020-02-28', true],
+                               [DateComparisonInfo.ALL, null, DateComparisonInfo.MONTH]],
+      'month prev 1 excl 03-01': [[XConstants.MONTH_DATE_GROUP, 1, '2020-03-01', false],
+                                  [DateComparisonInfo.ALL, null, DateComparisonInfo.DAY]],
+      'week prev 1 to 03-01': [[XConstants.WEEK_DATE_GROUP, 1, '2020-03-01', true],
+                               [DateComparisonInfo.ALL, null, DateComparisonInfo.DAY]],
+      'month prev 2 mtd 03-01': [[XConstants.MONTH_DATE_GROUP, 2, '2020-03-01', true],
+                                 [DateComparisonInfo.MONTH_TO_DATE, XConstants.MONTH_DATE_GROUP,
+                                  DateComparisonInfo.DAY]],
+      'year prev 1 ytd 03-01': [[XConstants.YEAR_DATE_GROUP, 1, '2020-03-01', true],
+                                [DateComparisonInfo.YEAR_TO_DATE, XConstants.YEAR_DATE_GROUP,
+                                 DateComparisonInfo.MONTH]],
+      'month prev 2 same day 02-29': [[XConstants.MONTH_DATE_GROUP, 2, '2020-02-29', true],
+                                      [DateComparisonInfo.SAME_DAY, XConstants.MONTH_DATE_GROUP,
+                                       DateComparisonInfo.DAY]],
+      'custom 12-31, 02-29..03-01': [[['2019-12-31', '2019-12-31'], ['2020-02-29', '2020-03-01']],
+                                     [DateComparisonInfo.ALL, null, DateComparisonInfo.DAY]],
+   ]
+
+   /**
+    * Cases of more than one chart on the same table: name -> the DC_CHARTS of its charts, in order; the last one is
+    * judged. Each other case is one chart alone in its viewsheet.
+    */
+   static final Map<String, List<String>> DC_SHARED = [
+      'two charts: week prev 1 to 03-01 after year prev 1 to 02-29': ['year prev 1 to 02-29', 'week prev 1 to 03-01'],
+   ]
+
+   def 'dateCompare_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsDateCompareTs_' + db, 'dateCompare_' + db)
+      vt.ensurePrincipal()
+      assert Tool.getFirstDayOfWeek() == Calendar.SUNDAY: 'DC_CHARTS expects weeks that start on Sunday ' +
+         '(week.start unset), the first day of week is ' + Tool.getFirstDayOfWeek()
+      List<String> lines = []
+      List<String> problems = []
+      Map<String, List<String>> cases = DC_CHARTS.collectEntries { [(it.key): [it.key]] } + DC_SHARED
+
+      ['ts', 'dt'].each { String tkey ->
+         List src = CHART_TABLES[tkey]
+
+         cases.eachWithIndex { e, n ->
+            String name = 'vsDateCompare' + tkey.capitalize() + n + '_' + db
+            vt.asset_id = '1^128^__NULL__^' + name
+            build(vt, src[0] + db, src[1] + db, name, src[2], null) {
+               Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+               String id = cols.getAttribute(0).getName()
+               e.value.eachWithIndex { String chart, int i ->
+                  List spec = DC_CHARTS[chart]
+                  addChart(vs, 'C' + i + t, t, c, id, [tkey, XConstants.DAY_DATE_GROUP, null])
+                  ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) vs.getAssembly('C' + i + t).getVSAssemblyInfo()
+                  info.setDateComparisonEnabled(true)
+                  info.setDateComparisonInfo(dateComparison(spec[0], spec[1]))
+               }
+            }
+
+            vt.initVS(null)
+            ViewsheetSandbox box = sandbox(vt)
+            // every chart's data, as the viewer gets them; the last chart is judged
+            List<String> got = []
+            e.value.eachWithIndex { String chart, int i ->
+               got = ['P', 'M'].collect { t ->
+                  try {
+                     return chartRows((DataSet) box.getData('C' + i + t))
+                  }
+                  catch(Exception ex) {
+                     return error(ex)
+                  }
+               }
+            }
+
+            String last = 'C' + (e.value.size() - 1)
+            String path = chartPath(box, last + 'P')
+
+            if(chartPath(box, last + 'M') != 'memory') {
+               problems << tkey + ' ' + e.key + ': M is not computed in memory (' + chartPath(box, last + 'M') + ')'
+            }
+
+            lines << judge(String.format('%-3s %-28s %-8s', tkey, e.key, path), 'dc:' + tkey + ' ' + e.key + '_' + db,
+                           got[0], got[1], DC_EXPECTED[tkey + ' ' + e.value[-1]], problems)
+            lines << '    conditions ' + conditionText(box.getDateComparisonConditions(last + 'P'))
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['dc:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Expected rows of DC_CHARTS by "&lt;table&gt; &lt;chart&gt;", derived from the data (the rows as chartRows()
+    * writes them).
+    */
+   static final Map<String, String> DC_EXPECTED = [
+      // (month of year, year): Feb 2020 10, 1-4; Dec 2019 7
+      'ts year prev 1 to 02-29': '12|2019-01-01 00:00|1|7|7, 2|2020-01-01 00:00|5|20|4',
+      'ts year prev 1 to 02-28': '12|2019-01-01 00:00|1|7|7, 2|2020-01-01 00:00|1|10|10',
+      // (day of month, month)
+      'ts month prev 1 excl 03-01': '28|2020-02-01 00:00|1|10|10, 29|2020-02-01 00:00|4|10|2.5',
+      // (day of week, week): Sunday 03-01 5, 6, 11
+      'ts week prev 1 to 03-01': '1|2020-03-01 00:00|3|22|7.333, 6|2020-02-23 00:00|1|10|10, 7|2020-02-23 00:00|4|10|2.5',
+      // the interval is not inclusive: to date is the day before the end day, the 29th of each month
+      'ts month prev 2 mtd 03-01': '1|2020-03-01 00:00|3|22|7.333, 28|2020-02-01 00:00|1|10|10, 29|2020-02-01 00:00|4|10|2.5',
+      // 2020-01-01 .. 02-29 and 2019-01-01 .. 02-28
+      'ts year prev 1 ytd 03-01': '2|2020-01-01 00:00|5|20|4',
+      'ts month prev 2 same day 02-29': '2020-02-29 00:00|4|10|2.5',
+      // (day of the periods, the periods' days as the label; period): every row of the chosen days
+      'ts custom 12-31, 02-29..03-01': '2019-12-31/2020-02-29|2019|1|7|7, 2019-12-31/2020-02-29|2020|4|10|2.5, 2020-03-01|2020|3|22|7.333',
+      'dt year prev 1 to 02-29': '12|2019-01-01 00:00|1|5|5, 2|2020-01-01 00:00|5|23|4.6',
+      'dt year prev 1 to 02-28': '12|2019-01-01 00:00|1|5|5, 2|2020-01-01 00:00|1|8|8',
+      'dt month prev 1 excl 03-01': '28|2020-02-01 00:00|1|8|8, 29|2020-02-01 00:00|4|15|3.75',
+      'dt week prev 1 to 03-01': '1|2020-03-01 00:00|2|14|7, 6|2020-02-23 00:00|1|8|8, 7|2020-02-23 00:00|4|15|3.75',
+      'dt month prev 2 mtd 03-01': '1|2020-03-01 00:00|2|14|7, 28|2020-02-01 00:00|1|8|8, 29|2020-02-01 00:00|4|15|3.75',
+      'dt year prev 1 ytd 03-01': '2|2020-01-01 00:00|5|23|4.6',
+      'dt month prev 2 same day 02-29': '2020-02-29 00:00|4|15|3.75',
+      'dt custom 12-31, 02-29..03-01': '2019-12-31/2020-02-29|2019|1|5|5, 2019-12-31/2020-02-29|2020|4|15|3.75, 2020-03-01|2020|2|14|7',
+   ]
+
+   /**
+    * a condition list as text, dates as yyyy-MM-dd HH:mm:ss.SSS
+    */
+   private static String conditionText(ConditionList conds) {
+      if(conds == null) {
+         return 'none'
+      }
+
+      SimpleDateFormat fmt = new SimpleDateFormat('yyyy-MM-dd HH:mm:ss.SSS')
+      return (0..<conds.getSize()).collect { i ->
+         def item = conds.getItem(i)
+
+         if(item instanceof JunctionOperator) {
+            return ((JunctionOperator) item).getJunction() == JunctionOperator.OR ? 'or' : 'and'
+         }
+
+         XCondition cond = ((ConditionItem) item).getXCondition()
+         List vals = cond instanceof AssetCondition ? (0..<((AssetCondition) cond).getValueCount()).collect {
+            Object v = ((AssetCondition) cond).getValue(it)
+            v instanceof Date ? fmt.format((Date) v) : String.valueOf(v)
+         } : []
+         return '(' + ((ConditionItem) item).getLevel() + ') ' + vals.join(' .. ')
+      }.join(' ')
+   }
+
+   /**
+    * a date comparison: periods and interval as DC_CHARTS has them; a standard interval ends on the periods' end day
+    */
+   private static DateComparisonInfo dateComparison(List periods, List interval) {
+      DateComparisonInfo dc = new DateComparisonInfo()
+
+      if(periods[0] instanceof List) {
+         CustomPeriods custom = new CustomPeriods()
+         // as the dialog sets them: the days as text
+         custom.setDatePeriods(periods.collect { List p ->
+            DatePeriod period = new DatePeriod()
+            period.setStartValue(p[0] as String)
+            period.setEndValue(p[1] as String)
+            return period
+         })
+         dc.setDateComparisonPeriods(custom)
+      }
+      else {
+         StandardPeriods standard = new StandardPeriods()
+         // as the dialog sets them: the design values (the runtime ones are evaluated again from these)
+         standard.setDateLevelValue(periods[0] as String)
+         standard.setPreCountValue(periods[1] as String)
+         standard.setToDayAsEndDay(false)
+         standard.setEndDateValue(periods[2] as String)
+         standard.setToDate(false)
+         standard.setInclusive(periods[3] as boolean)
+         dc.setDateComparisonPeriods(standard)
+      }
+
+      DateComparisonInterval dci = new DateComparisonInterval()
+      dci.setLevelValue(interval[0] as String)
+      dci.setGranularityValue(interval[2] as String)
+
+      if(interval[1] != null) {
+         dci.setContextLevelValue(interval[1] as String)
+         dci.setEndDayAsToDate(true)
+      }
+
+      dc.setDateComparisonInterval(dci)
+      dc.setComparisonOption(DateComparisonInfo.VALUE)
+      return dc
+   }
+
+   /**
     * A chart on table tname: the dimension dim at the date level of spec[1] (no dimension when null, the values
     * themselves when NONE_DATE_GROUP), ranked by spec[2],
     * and Count(id), Sum, Average of id (of dim when there is no dimension).
@@ -1021,7 +1253,12 @@ class VSSelPair_Spec extends Specification {
                v = new BigDecimal(v.toString()).setScale(3, RoundingMode.HALF_UP)
             }
 
-            return v instanceof Number ? number(v) : v
+            if(v instanceof Number) {
+               return number(v)
+            }
+
+            // a label of several lines (the days of custom periods) on one line
+            return v == null ? v : v.toString().replace('\n', '/')
          }.join('|')
       }
 
