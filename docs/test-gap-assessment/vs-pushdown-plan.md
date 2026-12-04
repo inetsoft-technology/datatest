@@ -162,14 +162,21 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 
 ### 2.7 输入组件作变量
 
-- `ViewsheetSandbox.refreshVariable`（:4675-4775）把选中的值放进 `VariableTable`：单选是一个值，多选总是数组。
+- viewer 改值走 `VSInputService.applySelection0`：先按组件的数据类型 `Tool.getData` 转换，再由 `refreshVariable` 放进 `VariableTable`。Check Box 选一项时是单个值，选多项才是数组，不选时为空；变量为空时条件被忽略（`Condition.replaceVariable`），显示全部行。
 - 值的类型：
-  - Text Input 是解析后的值（`TextInputVSAssemblyInfo:414`）；
-  - Slider、Spinner 是 Number，会被限制在 min/max 之间；
-  - 绑定数据的 Combo、Radio 由内存 `DistinctTableLens` 生成列表（`InputVSAQuery.java:642-665`），类型按列类型。
+  - Combo、Radio、Check Box 绑定列时，项是列的值（`InputVSAQuery` 内存 `DistinctTableLens`），类型按列类型；项经应用的 ObjectMapper 发给浏览器，再原样发回：日期写成不带毫秒的 `yyyy-MM-dd HH:mm:ss`（`ThirdPartySupportModule`），数值在浏览器里是 JS double；
+  - Text Input 目标是变量时数据类型是 string（列选项不改类型），变量值是输入的 String；
+  - Slider、Spinner 是 Double，限制在 min/max 之间。
 - 变量进入 ws 条件后，与 ws 条件一样下推或在内存执行。
 
-**风险**：变量类型与列类型不一致，与 ws 的 #82379、#82410、#82378 同类；多选时 `one of` 接数组。vs 只多出“组件给出什么类型的值”这一层，样板按组件类型 × 列类型组合。
+| 情形 | 结论 |
+|---|---|
+| Combo、Radio、Check Box 绑定 DECIMAL、DATE 列，逐项选中 | **无问题**（`inputVar`）：7 个库两边一致且等于期望；Oracle DATE 带时分秒时，类型为 date 的列两边都按天比较 |
+| 同上，TIMESTAMP 列带毫秒的项 | **已确认**：.500 的项发回时已没有毫秒，选中的是 .000 那一项（#83267），7 个库两边相同 |
+| 同上，BIGINT 列超过 2^53 的项 | **已确认**：浏览器里按 double 取整，2^53+1 选中 2^53 的行；取整后不在列表里时 Combo、Radio 改选第一项，Check Box 丢掉该项（#83268）；Combo 选空白项（NULL）也改选第一项 |
+| Text Input 给数值变量 | **已确认**（#83269）：变量是 String，BIGINT 上内存一侧按 double 比较，2^53 与 2^53+1 不分（下推正确）；非数字文本 'abc' 在 DECIMAL 列上下推等于 0，内存无行。2^53 以下的数字、日期文本两边一致 |
+| Slider、Spinner 给 DECIMAL、BIGINT 变量 | **无问题**：两边一致；超出范围的值被限制到 max |
+| SQL Server DATETIME 列与 .997 的值 | 数据库规则：参数按 datetime2 比较，存储的 .997 实为 .9966667，下推选不中 |
 
 ### 2.8 日期比较
 
@@ -248,11 +255,11 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | vsCrosstabTotal（已完成：`VSSelPair_Spec.crosstabTotal`） | 交叉表 Top N + Others + 总计、小计，能合并与不能合并的公式，Top N 边界并列；按年分组加 Sum / Average、总计开或关 | 见 2.5 |
 | vsSelNumbers（已完成：`VSSelPair_Spec.selNumbers`） | INTEGER、DECIMAL、REAL、BIGINT 列上的选择列表逐项选中 | 见 2.1 |
 | vsNullMeasures（已完成：`VSSelPair_Spec.nullMeasures`） | 度量含 NULL 的图表、交叉表（计数、去重计数、和、平均、最小、最大，含全为 NULL 的组和总计） | 见第 4 节第 4 项 |
-| vsInputVar | Combo、Radio、Text Input、Slider、Spinner 给变量，列为 DECIMAL、BIGINT、DATE；多选数组接 `one of` | 变量类型转换 |
+| vsInputVar（已完成：`VSSelPair_Spec.inputVar`） | Combo、Radio、Check Box、Text Input、Slider、Spinner 给变量，列为 DECIMAL、BIGINT、DATE、TIMESTAMP；Check Box 接 `one of` | 见 2.7 |
 | vsDateCompare | 日期比较，TIMESTAMP 与 DATE 列 | 见 2.8；固定“今天”或只比较两边是否一致 |
 | vsMV | 在 vsSelNull、vsRangeTs 的数据上建 MV 抽查一次 | 用 MV 的结果与内存那一份一致 |
 
-vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum、vsSelAgg、vsChartDate、vsBrush、vsCrosstabTotal、vsExclude 已完成。M 一侧（Merge SQL = false 的镜像）上，绑定的 ws 聚合表、图表和交叉表自己的聚合都在内存执行（vsSelAgg、vsChartDate、vsCrosstabTotal 确认）；图表的执行路径用 `ChartVSAQuery` 生成的表检查。接下来做 vsInputVar、vsDateCompare、vsMV。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
+vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum、vsSelAgg、vsChartDate、vsBrush、vsCrosstabTotal、vsExclude、vsInputVar 已完成。M 一侧（Merge SQL = false 的镜像）上，绑定的 ws 聚合表、图表和交叉表自己的聚合都在内存执行（vsSelAgg、vsChartDate、vsCrosstabTotal 确认）；图表的执行路径用 `ChartVSAQuery` 生成的表检查。接下来做 vsDateCompare、vsMV。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
 
 **后续项**（风险与上面的样板相同，样板做完后再补）：
 
@@ -270,7 +277,7 @@ vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetRe
 
 | 问题类型 | 已确认 | 无问题 | 未测 |
 |---|---|---|---|
-| 界面取值转成条件值时的类型（double、字符串）；PostgreSQL 对类型最严，要必测 | 数值 slider（#82645，已修）；聚合列上的选择列表（#82976，部分修复，REAL 聚合回归）；数值 SQL 表达式列上的选择（#83026，已修）；列类型 float、值为 double 时选择被丢掉（#83028，已修）；brush 整数值点（#83007，已修）；brush 小数点 ±0.0001（#83008，已修） | 日期 slider、日历的边界；物理数值列上的选择 | 数值列上的 selection tree；输入组件给变量（vsInputVar）；日期比较（vsDateCompare）；表格列过滤 |
+| 界面取值转成条件值时的类型（double、字符串）；PostgreSQL 对类型最严，要必测 | 数值 slider（#82645，已修）；聚合列上的选择列表（#82976，部分修复，REAL 聚合回归）；数值 SQL 表达式列上的选择（#83026，已修）；列类型 float、值为 double 时选择被丢掉（#83028，已修）；brush 整数值点（#83007，已修）；brush 小数点 ±0.0001（#83008，已修）；BIGINT 列表输入组件的项在浏览器里按 double 取整（#83268）；Text Input 给数值变量是 String（#83269） | 日期 slider、日历的边界；物理数值列上的选择 | 数值列上的 selection tree；日期比较（vsDateCompare）；表格列过滤 |
 | `''` 与 NULL | 选择列表、selection tree 的空白项（#82640，已修）；named group 的空值成员（#83009，已修）；组合 slider 第一列为 `''` 的刻度（#82974，已修）；内存 is null 匹配 `''`（#82547，ws）；exclude 含空白成员的 named group（#83179，Oracle 另有 #83180） | 图表、交叉表的 NULL 组；exclude 空值点 | 交叉表的 named group；单列字符串 slider；Selection Container |
 | 排序规则（大小写、尾部空格、标点） | 组合 slider 的字符串区间（#82975，已修）；选择列表的 DISTINCT、分组（数据库规则，#82382） | 日期、数值的区间 | 单列字符串 slider；按值排序加 Top N |
 | 日期函数下推 | WeekOfYear（#82200）；Derby HourOfDay 的 NULL（#82978，已修）；交叉表聚合不下推时日期级别失效（#83022，已修） | 年、季、月、周、日、时等其他级别，图表和 brush | 交叉表的其他日期级别、列方向的日期维度 |

@@ -7,12 +7,14 @@ import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.internal.table.FormatTableLens2;
 import inetsoft.report.io.csv.CSVConfig;
 import inetsoft.sree.security.SRPrincipal;
+import inetsoft.uql.viewsheet.ComboBoxVSAssembly;
 import inetsoft.util.ConfigurationContext;
 import inetsoft.web.composer.vs.objects.controller.ComposerVSTableService;
 import inetsoft.web.composer.vs.objects.event.ConvertToFreehandTableEvent;
 import inetsoft.web.viewsheet.controller.ImportXLSController;
 import inetsoft.web.viewsheet.controller.VSCalendarService;
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent;
+import inetsoft.web.viewsheet.event.ImmutableVSListInputSelectionEvent;
 import inetsoft.web.viewsheet.event.calendar.CalendarSelectionEvent;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent;
@@ -27,6 +29,8 @@ import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.ExportResponse;
 import inetsoft.web.viewsheet.service.VSExportService;
+import inetsoft.web.viewsheet.service.VSInputService;
+import inetsoft.web.viewsheet.service.VSObjectService;
 import inetsoft.web.viewsheet.service.VSSelectionService;
 
 import org.springframework.web.multipart.MultipartFile;
@@ -236,6 +240,44 @@ public class RuntimeViewsheetResource {
       catch(Exception e) {
          throw new RuntimeException("Failed to apply the dates of " + assemblyName, e);
       }
+   }
+
+   /**
+    * Set the value of an input assembly (combo box, radio button, check box, text input, slider,
+    * spinner), as the viewer does when a user picks or types a value: VSInputService.applySelection
+    * for a combo box (it converts a calendar value first), singleApplySelection for the others. value
+    * is what the browser sends: a string, a number as JSON reads it (Integer, Long or Double), an
+    * array for a check box, null for nothing. VSInputService is not a bean of the test context; it is
+    * made as in the vsscript specs, without its editor-only dependencies.
+    */
+   public void applyInput(String assemblyName, Object value, SRPrincipal principal) {
+      runtimeViewsheet = getRuntimeViewsheet(principal);
+      CommandDispatcher commandDispatcher = MessageTestUtils.createNoOpCommandDispatcher(principal);
+      VSInputService input = new VSInputService(springBean(VSObjectService.class), coreLifecycleService(),
+              viewsheetService(), null, null, null, null, null, null, null);
+      boolean combo = runtimeViewsheet.getViewsheet().getAssembly(assemblyName) instanceof ComboBoxVSAssembly;
+
+      MessageTestUtils.withMockMessageContext(principal, runtimeId, () -> {
+         try {
+            if(combo) {
+               input.applySelection(runtimeId, ImmutableVSListInputSelectionEvent.builder()
+                       .assemblyName(assemblyName).value(value).build(), principal, commandDispatcher,
+                       "http://localhost:8080/sree");
+            }
+            else {
+               input.singleApplySelection(runtimeId, assemblyName, value, principal, commandDispatcher,
+                       "http://localhost:8080/sree");
+            }
+         }
+         catch(RuntimeException e) {
+            throw e;
+         }
+         catch(Exception e) {
+            throw new RuntimeException("Failed to apply the value of " + assemblyName, e);
+         }
+
+         return null;
+      });
    }
 
    /**

@@ -1,5 +1,6 @@
 package inetsoft.test.viewsheet.cases
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import inetsoft.graph.data.DataSet
 import inetsoft.report.TableLens
 import inetsoft.report.composition.ChangedAssemblyList
@@ -43,18 +44,29 @@ import inetsoft.uql.asset.internal.AssetUtil
 import inetsoft.uql.erm.AttributeRef
 import inetsoft.uql.erm.DataRef
 import inetsoft.uql.erm.ExpressionRef
+import inetsoft.uql.schema.UserVariable
 import inetsoft.uql.schema.XSchema
 import inetsoft.uql.viewsheet.AssociatedSelectionVSAssembly
 import inetsoft.uql.viewsheet.CalculateRef
 import inetsoft.uql.viewsheet.CalendarVSAssembly
 import inetsoft.uql.viewsheet.ChartVSAssembly
+import inetsoft.uql.viewsheet.CheckBoxVSAssembly
+import inetsoft.uql.viewsheet.ComboBoxVSAssembly
 import inetsoft.uql.viewsheet.CompositeTimeInfo
 import inetsoft.uql.viewsheet.CrosstabVSAssembly
+import inetsoft.uql.viewsheet.InputVSAssembly
+import inetsoft.uql.viewsheet.ListBindingInfo
+import inetsoft.uql.viewsheet.ListInputVSAssembly
+import inetsoft.uql.viewsheet.NumericRangeVSAssembly
+import inetsoft.uql.viewsheet.RadioButtonVSAssembly
 import inetsoft.uql.viewsheet.SelectionListVSAssembly
 import inetsoft.uql.viewsheet.SelectionTreeVSAssembly
 import inetsoft.uql.viewsheet.SelectionValue
 import inetsoft.uql.viewsheet.SingleTimeInfo
+import inetsoft.uql.viewsheet.SliderVSAssembly
+import inetsoft.uql.viewsheet.SpinnerVSAssembly
 import inetsoft.uql.viewsheet.TableVSAssembly
+import inetsoft.uql.viewsheet.TextInputVSAssembly
 import inetsoft.uql.viewsheet.TimeInfo
 import inetsoft.uql.viewsheet.TimeSliderVSAssembly
 import inetsoft.uql.viewsheet.VSAggregateRef
@@ -68,6 +80,7 @@ import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.VSUtil
 import inetsoft.util.Tool
+import inetsoft.web.json.ThirdPartySupportModule
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent
 import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent
@@ -78,6 +91,7 @@ import spock.lang.Specification
 
 import java.lang.reflect.Method
 import java.math.RoundingMode
+import java.text.ParsePosition
 import java.text.SimpleDateFormat
 
 /**
@@ -107,7 +121,9 @@ import java.text.SimpleDateFormat
  * (BRUSH_CHARTS). crosstabTotal compares crosstabs with totals, subtotals, Top N and Others (CROSSTABS).
  * selNumbers selects every item of selection lists on number columns (SEL_NUMBERS). nullMeasures aggregates a
  * measure with NULLs in charts and crosstabs (NULL_COMPONENTS, NULL_EXPECTED). exclude excludes chart points, one
- * at a time and two together (EXCLUDE_CHARTS).
+ * at a time and two together (EXCLUDE_CHARTS). inputVar sets worksheet variables from input components (combo box,
+ * radio button, check box, text input, slider, spinner) that the conditions of P and M compare with a column
+ * (INPUT_COLUMNS).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
@@ -270,6 +286,27 @@ class VSSelPair_Spec extends Specification {
       put('SQL Server ignores case and trailing blanks in = (database rule)', ['SQLServer'], ['mixed:vs abc'])
       put('split: VS = abc in SQL (' + cs + ', and trailing blanks on Derby, DB2), E = abc in memory; the rows ' +
           'are those both keep', ['Oracle', 'PostgreSQL', 'Derby', 'DB2'], ['mixed:both abc'])
+
+      // inputVar: keys "in:<component> <column> <value>_<db>"
+      String ms = '#83267: the list model writes a timestamp without milliseconds, the picked .500 item becomes ' +
+         'the .000 one'
+      put(ms, all, ['in:combo ts 2020-03-01 00:00:00.500', 'in:radio ts 2020-03-01 00:00:00.500',
+                    'in:check ts [2020-03-01 00:00:00.500]'])
+      String big = '#83268: the browser holds the long item as a double'
+      String first = big + '; the rounded value is not an item, so the first item is selected'
+      put(big + ' (2^53)', all, ['in:combo big 9007199254740993', 'in:radio big 9007199254740993',
+                                 'in:check big [9007199254740993]'])
+      put(first, all, ['in:combo big 9007199254740995', 'in:radio big 9007199254740995',
+                       'in:combo big 9223372036854775807', 'in:radio big 9223372036854775807'])
+      put(big + '; the rounded value is not an item and is dropped', all, ['in:check big [-9007199254740993, 0]'])
+      String text = '#83269: the Text Input gives a String; in memory it is compared with the long values as a double'
+      put(text, all, ["in:text big '9007199254740993'"])
+      put(text, all - 'Oracle', ["in:text big '9007199254740992'"])
+      put("#83269: the Text Input gives a String; pushed 'abc' matches 0, in memory nothing", all,
+          ["in:text dec 'abc'"])
+      put('database rule: SQL Server compares a DATETIME column with the parameter as datetime2, where the stored ' +
+          '.997 is .9966667', ['SQLServer'], ['in:combo ts 2020-02-29 23:59:59.997', 'in:radio ts 2020-02-29 23:59:59.997',
+                                              "in:text ts '2020-02-29 23:59:59.997'"])
       return map
    }
 
@@ -1903,6 +1940,300 @@ class VSSelPair_Spec extends Specification {
     * Group a table by its column group (-1: no group) and aggregate its column agg with formula; the other
     * columns are left out of the table.
     */
+   /**
+    * Input components as variables (vsInputVar): column -> [sheet, table, the values of products 1-11 (ws_pair_gen.py;
+    * NULL for 12-25; DT by its day: on Oracle the DATE keeps a time of day, but the column has the type date and
+    * both sides compare days), components]. Each component
+    * drives its own variable v&lt;Comp&gt;, which the pre condition of its two tables P_&lt;comp&gt; (pushed) and
+    * M_&lt;comp&gt; (in memory) compares with the column (= ; one of for the check box). A component is
+    * [name, values], the values are what a user picks or types: 'items' for every item of a list bound to the
+    * column (each sent back as the browser has it, see browser()), check
+    * box selections as lists of item indexes, texts, slider / spinner numbers ([min, max, increment] first).
+    */
+   static final Map<String, List> INPUT_COLUMNS = [
+      dec: ['pairNumbers1_', 'decEq_', SEL_NUMBERS.dec[2], [
+         ['combo', 'items'], ['radio', 'items'], ['check', [[0], [0, 2], []]],
+         ['text', ['2.5', '2.50', '1', '-0.0001', 'abc']],
+         ['slider', [-3, 3, 0.5], [2.5, -2.5, 0, 100]], ['spinner', [-3, 3, 0.1], [0.1, 2.5]]]],
+      big: ['pairNumbers2_', 'bigEq_', SEL_NUMBERS.big[2], [
+         ['combo', 'items'], ['radio', 'items'], ['check', [[2], [0, 2], [6], []]],
+         ['text', ['9007199254740993', '9007199254740992', '1']],
+         ['slider', [-2, 2, 1], [1, -1, 0]], ['spinner', [-2, 2, 1], [1]]]],
+      dt: ['pairDates1_', 'dtEq_', ['2020-02-29', '2020-02-29', '2020-02-29', '2020-03-01', '2019-12-31',
+                                    '2021-01-01', '1999-12-31', '2020-02-28', '2020-02-29', '2020-03-01',
+                                    '2020-12-31'], [
+         ['combo', 'items'], ['radio', 'items'], ['check', [[0], [0, 1], []]],
+         ['text', ['2020-02-29', '2020-02-29 00:00:00', '2020-03-01']]]],
+      ts: ['pairDates1_', 'tsEq_', ['2020-02-29 00:00:00', '2020-02-29 00:00:00', '2020-02-29 13:45:30',
+                                    '2020-02-29 23:59:59.997', '2020-03-01 00:00:00', '2020-03-01 00:00:00.500',
+                                    '2019-12-31 23:59:59', '2021-01-01 12:00:00', '1999-12-31 23:59:59',
+                                    '2020-02-28 12:00:00', '2020-03-01 13:45:30'], [
+         ['combo', 'items'], ['radio', 'items'], ['check', [[0], [0, 1], [7], []]],
+         ['text', ['2020-02-29 00:00:00', '2020-02-29 23:59:59.997', '2020-02-29']]]],
+   ]
+
+   def 'inputVar_#db' () {
+      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsInputVar_' + db, 'inputVar_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      INPUT_COLUMNS.each { String col, List spec ->
+         String name = 'vsInputVar' + col.capitalize() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         List<List> comps = spec[3]
+         boolean date = col in ['dt', 'ts']
+         buildInputs(vt, spec[0] + db, spec[1] + db, name, comps)
+
+         // the products of each value of the column, keyed by inputKey()
+         Map<String, List<Integer>> byValue = [:]
+         spec[2].eachWithIndex { v, i ->
+            byValue.computeIfAbsent(inputKey(v, date)) { [] } << i + 1
+         }
+
+         vt.initVS(null)
+         ViewsheetSandbox box = sandbox(vt)
+         box.resetAll(new ChangedAssemblyList())
+         Object[] items = ((ListInputVSAssembly) box.getViewsheet().getAssembly('combo')).getValues() ?: new Object[0]
+         lines << col + ' items: ' + items.collect { it == null ? 'null' : it.getClass().getSimpleName() + ' ' +
+            inputKey(it, date) }.join(', ')
+
+         comps.each { List comp ->
+            String c = comp[0]
+            List<List> picks = []   // [label, value sent, expected products or null]
+
+            if(comp[1] == 'items') {
+               items.each { item ->
+                  List<Integer> want = byValue[inputKey(item, date)]
+                  // the item of NULL values is '' (ComboBoxVSAssemblyInfo.validate)
+                  picks << [item == '' ? "''" : inputKey(item, date), browser(item), want == null ? null : idList(want)]
+               }
+            }
+            else if(c == 'check') {
+               comp[1].each { List<Integer> idx ->
+                  List<Integer> want = idx.collectMany { byValue[inputKey(items[it], date)] ?: [] }
+                  picks << ['[' + idx.collect { inputKey(items[it], date) }.join(', ') + ']',
+                            idx.collect { browser(items[it]) }, idx ? idList(want) : null]
+               }
+            }
+            else if(c == 'text') {
+               comp[1].each { String text ->
+                  List<Integer> want = byValue[inputKey(text, date)]
+                  picks << ["'" + text + "'", text, date || text ==~ /-?[0-9.]+/ ? idList(want ?: []) : null]
+               }
+            }
+            else {
+               comp[2].each { Number n ->
+                  List bounds = comp[1]
+                  Number v = Math.max(bounds[0] as double, Math.min(bounds[1] as double, n as double))
+                  List<Integer> want = byValue[inputKey(v, false)]
+                  picks << [n as String, browser(n), idList(want ?: [])]
+               }
+            }
+
+            picks.each { List pick ->
+               vt.viewsheetResource.applyInput(c, pick[1], vt.principal)
+               box = sandbox(vt)
+               String a = idsOrError(box, 'TP_' + c)
+               String b = idsOrError(box, 'TM_' + c)
+               String path = plan(box, 'P_' + c)
+               String mPath = plan(box, 'M_' + c)
+               Object var = box.getAssetQuerySandbox().getVariableTable().get('v' + c.capitalize())
+
+               if(mPath != 'memory') {
+                  problems << c + ' ' + col + ' ' + pick[0] + ': M is not computed in memory (' + mPath + ')'
+               }
+
+               lines << judge(String.format('%-7s %-3s %-30s %-34s %-6s', c, col, pick[0], varText(var), path),
+                              'in:' + c + ' ' + col + ' ' + pick[0] + '_' + db, a, b, pick[2], problems)
+            }
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['in:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * a value of the input case as a key: a number without trailing zeros, a date (Date or text) as
+    * yyyy-MM-dd HH:mm:ss.SSS in the JVM time zone, null as 'null'
+    */
+   private static String inputKey(Object v, boolean date) {
+      if(v == null) {
+         return 'null'
+      }
+
+      if(date) {
+         Date d = v instanceof Date ? (Date) v : parseDate(v as String)
+         return d == null ? v as String : new SimpleDateFormat('yyyy-MM-dd HH:mm:ss.SSS').format(d)
+      }
+
+      return number(v instanceof Double || v instanceof Float ? new BigDecimal(v.toString()) : v)
+   }
+
+   private static Date parseDate(String text) {
+      for(String fmt : ['yyyy-MM-dd HH:mm:ss.SSS', 'yyyy-MM-dd HH:mm:ss', 'yyyy-MM-dd']) {
+         SimpleDateFormat f = new SimpleDateFormat(fmt)
+         f.setLenient(false)
+         ParsePosition pos = new ParsePosition(0)
+         Date d = f.parse(text, pos)
+
+         if(d != null && pos.getIndex() == text.length()) {
+            return d
+         }
+      }
+
+      return null
+   }
+
+   /**
+    * a value as the viewer sends it back after the browser got it in the list model: written by the application's
+    * ObjectMapper (WebConfig.objectMapper; ThirdPartySupportModule writes a Date, java.sql.Date or Timestamp as
+    * "yyyy-MM-dd HH:mm:ss", without milliseconds), read by the browser (a number becomes a JS double) and sent back
+    * in JS notation, which Jackson reads as Integer, Long or Double
+    */
+   private static Object browser(Object v) {
+      Object js = JSON.readValue(APP_JSON.writeValueAsString(v), Object)
+
+      if(js instanceof Number) {
+         double d = ((Number) js).doubleValue()
+         String text = d == Math.rint(d) && Math.abs(d) < 1e21 ? new BigDecimal(d).toPlainString() : Double.toString(d)
+         return JSON.readValue(text, Object)
+      }
+
+      return js
+   }
+
+   /** the serializers of the application's mapper that matter here (WebConfig.objectMapper) */
+   private static final ObjectMapper APP_JSON = new ObjectMapper().registerModule(new ThirdPartySupportModule())
+   private static final ObjectMapper JSON = new ObjectMapper()
+
+   /**
+    * the value of a variable with its class: "Double 2.5", "[Long 1, Long 2]"
+    */
+   private static String varText(Object v) {
+      if(v instanceof Object[]) {
+         return '[' + ((Object[]) v).collect { varText(it) }.join(', ') + ']'
+      }
+
+      if(v == null) {
+         return 'null'
+      }
+
+      String text = v instanceof Date ? new SimpleDateFormat('yyyy-MM-dd HH:mm:ss.SSS').format((Date) v) : v as String
+      return v.getClass().getSimpleName() + ' ' + text
+   }
+
+   /**
+    * Worksheet DB/&lt;name&gt; with B (a copy of &lt;table&gt; of DB/&lt;sheet&gt;, the source of the list
+    * components) and, for each component, P_&lt;comp&gt; (a copy) and M_&lt;comp&gt; (a mirror of B with Merge SQL
+    * off), both with the pre condition "column = $(v&lt;Comp&gt;)" (one of for the check box) on the second column;
+    * viewsheet &lt;name&gt; with the tables TP_&lt;comp&gt;, TM_&lt;comp&gt; and the components, whose target is the
+    * variable, as the input dialogs set it (table name $(var), variable flag).
+    */
+   private static void buildInputs(ViewsheetTest vt, String sheet, String tableName, String name, List<List> comps) {
+      def repository = AssetUtil.getAssetRepository(false)
+      Worksheet src = (Worksheet) repository.getSheet(
+         AssetEntry.createAssetEntry('1^2^__NULL__^DB/' + sheet + ORG), vt.principal, false, AssetContent.ALL)
+      assert src != null: 'no worksheet DB/' + sheet
+      Worksheet ws = (Worksheet) src.clone()
+      TableAssembly table = (TableAssembly) ws.getAssembly(tableName)
+      assert table != null: 'no table ' + tableName + ' in DB/' + sheet
+      List<TableAssembly> copies = [(TableAssembly) table.copyAssembly('B')]
+      comps.each { copies << (TableAssembly) table.copyAssembly('P_' + it[0]) }
+      ws.getAssemblies().each { ws.removeAssembly(it.getName()) }
+
+      copies.each {
+         it.setWorksheet(ws)
+         it.setPreConditionList(new ConditionList())
+         ws.addAssembly(it)
+      }
+
+      TableAssembly b = copies[0]
+
+      comps.each { List comp ->
+         String c = comp[0]
+         MirrorTableAssembly m = new MirrorTableAssembly(ws, 'M_' + c, null, false, b)
+         m.setSQLMergeable(false)
+         ws.addAssembly(m)
+
+         [(TableAssembly) ws.getAssembly('P_' + c), m].each { TableAssembly t ->
+            DataRef ref = t.getColumnSelection(true).getAttribute(1)
+            AssetCondition cond = new AssetCondition(ref.getDataType())
+            cond.setOperation(c == 'check' ? XCondition.ONE_OF : XCondition.EQUAL_TO)
+            UserVariable var = new UserVariable('v' + c.capitalize())
+            var.setTypeNode(XSchema.createPrimitiveType(ref.getDataType()))
+            var.setPrompt(false)
+            cond.addValue(var)
+            ConditionList conds = new ConditionList()
+            conds.append(new ConditionItem(ref, cond, 0))
+            t.setPreConditionList(conds)
+         }
+      }
+
+      AssetEntry wsEntry = AssetEntry.createAssetEntry('1^2^__NULL__^DB/' + name + ORG)
+      repository.setSheet(wsEntry, ws, vt.principal, true)
+      Viewsheet vs = new Viewsheet(wsEntry)
+      ColumnSelection bcols = VSUtil.getVSColumnSelection(b.getColumnSelection(true).clone())
+
+      comps.each { List comp ->
+         String c = comp[0]
+
+         ['P_' + c, 'M_' + c].each { tname ->
+            ColumnSelection columns = VSUtil.getVSColumnSelection(
+               ((TableAssembly) ws.getAssembly(tname)).getColumnSelection(true).clone())
+            TableVSAssembly tv = new TableVSAssembly(vs, 'T' + tname)
+            SourceInfo sinfo = new SourceInfo()
+            sinfo.setType(SourceInfo.ASSET)
+            sinfo.setSource(tname)
+            tv.setSourceInfo(sinfo)
+            tv.setColumnSelection(columns)
+            vs.addAssembly(tv)
+         }
+
+         InputVSAssembly input
+         switch(c) {
+            case 'combo': input = new ComboBoxVSAssembly(vs, c); break
+            case 'radio': input = new RadioButtonVSAssembly(vs, c); break
+            case 'check': input = new CheckBoxVSAssembly(vs, c); break
+            case 'text': input = new TextInputVSAssembly(vs, c); break
+            case 'slider': input = new SliderVSAssembly(vs, c); break
+            default: input = new SpinnerVSAssembly(vs, c)
+         }
+
+         if(input instanceof ListInputVSAssembly) {
+            ListBindingInfo binding = new ListBindingInfo()
+            binding.setTableName('B')
+            binding.setValueColumn(bcols.getAttribute(1))
+            binding.setLabelColumn(bcols.getAttribute(1))
+            ((ListInputVSAssembly) input).setSourceType(ListInputVSAssembly.BOUND_SOURCE)
+            ((ListInputVSAssembly) input).setListBindingInfo(binding)
+         }
+         else if(input instanceof NumericRangeVSAssembly) {
+            NumericRangeVSAssembly range = (NumericRangeVSAssembly) input
+            range.setMinValue(comp[1][0] as String)
+            range.setMaxValue(comp[1][1] as String)
+            range.setIncrementValue(comp[1][2] as String)
+         }
+
+         input.setTableName('$(v' + c.capitalize() + ')')
+         input.setVariable(true)
+         vs.addAssembly(input)
+      }
+
+      repository.setSheet(AssetEntry.createAssetEntry('1^128^__NULL__^' + name + ORG), vs, vt.principal, true)
+   }
+
    private static void aggregate(TableAssembly t, int group, int agg, AggregateFormula formula) {
       ColumnSelection cols = t.getColumnSelection(false)
       AggregateInfo ainfo = new AggregateInfo()
