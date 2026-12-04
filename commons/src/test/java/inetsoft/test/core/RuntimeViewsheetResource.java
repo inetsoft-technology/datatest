@@ -248,13 +248,18 @@ public class RuntimeViewsheetResource {
     * for a combo box (it converts a calendar value first), singleApplySelection for the others. value
     * is what the browser sends: a string, a number as JSON reads it (Integer, Long or Double), an
     * array for a check box, null for nothing. VSInputService is not a bean of the test context; it is
-    * made as in the vsscript specs, without its editor-only dependencies.
+    * made once, as in the vsscript specs, without its editor-only dependencies.
     */
    public void applyInput(String assemblyName, Object value, SRPrincipal principal) {
       runtimeViewsheet = getRuntimeViewsheet(principal);
       CommandDispatcher commandDispatcher = MessageTestUtils.createNoOpCommandDispatcher(principal);
-      VSInputService input = new VSInputService(springBean(VSObjectService.class), coreLifecycleService(),
-              viewsheetService(), null, null, null, null, null, null, null);
+
+      if(inputService == null) {
+         inputService = new VSInputService(springBean(VSObjectService.class), coreLifecycleService(),
+                 viewsheetService(), null, null, null, null, null, null, null);
+      }
+
+      VSInputService input = inputService;
       boolean combo = runtimeViewsheet.getViewsheet().getAssembly(assemblyName) instanceof ComboBoxVSAssembly;
 
       MessageTestUtils.withMockMessageContext(principal, runtimeId, () -> {
@@ -325,6 +330,25 @@ public class RuntimeViewsheetResource {
       }
    }
 
+   /**
+    * Stop the heartbeat and close the runtime viewsheet, as the viewer does when its tab is
+    * closed, so that it is not kept until it expires.
+    */
+   public synchronized void close(Principal principal) {
+      stopHeartbeat();
+
+      if(runtimeId != null) {
+         try {
+            viewsheetService().closeViewsheet(runtimeId, principal);
+         }
+         catch(Exception e) {
+            System.err.println("Failed to close viewsheet " + runtimeId + ": " + e);
+         }
+
+         runtimeId = null;
+      }
+   }
+
    private VSSelectionService vsSelectionService() {
       return springBean(VSSelectionService.class);
    }
@@ -378,4 +402,5 @@ public class RuntimeViewsheetResource {
    private ScheduledExecutorService heartbeat;
    private RuntimeViewsheet runtimeViewsheet;
    private String runtimeId;
+   private VSInputService inputService;
 }

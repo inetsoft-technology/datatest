@@ -117,6 +117,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
 /**
  * Loaded together with {@link inetsoft.test.BaseTestConfiguration} and
@@ -173,8 +174,8 @@ public class DatatestSpringDuplicateFixConfiguration {
    @Bean
    @Primary
    public LicenseManager datatestPrimaryLicenseManager() {
-      LicenseManager lm = mock(LicenseManager.class);
-      License claimed = mock(License.class);
+      LicenseManager lm = stub(LicenseManager.class);
+      License claimed = stub(License.class);
       lenient().when(claimed.standalone()).thenReturn(true);
       lenient().when(lm.calculateThreadPoolSize(anyInt(), nullable(String.class), anyInt()))
          .thenReturn(new int[] { 8, 16 });
@@ -198,8 +199,8 @@ public class DatatestSpringDuplicateFixConfiguration {
    @Primary
    public ScheduleManager scheduleManager(SecurityEngine securityEngine, Cluster cluster) {
       securityEngine.init();
-      return new ScheduleManager(securityEngine, cluster, mock(ScheduleClient.class),
-         mock(DependencyHandler.class));
+      return new ScheduleManager(securityEngine, cluster, stub(ScheduleClient.class),
+         stub(DependencyHandler.class));
    }
 
    /**
@@ -224,7 +225,7 @@ public class DatatestSpringDuplicateFixConfiguration {
    @Bean
    @Primary
    public DataCacheSweeper datatestPrimaryDataCacheSweeper() {
-      return mock(DataCacheSweeper.class);
+      return stub(DataCacheSweeper.class);
    }
 
    @Bean
@@ -270,8 +271,8 @@ public class DatatestSpringDuplicateFixConfiguration {
 
    @Bean
    public WorksheetEventService worksheetEventService(ViewsheetService viewsheetService) throws Exception {
-      ObjectProvider<WorksheetEventServiceProxy> proxy = mock(ObjectProvider.class);
-      WorksheetEventServiceProxy serviceProxy = mock(WorksheetEventServiceProxy.class);
+      ObjectProvider<WorksheetEventServiceProxy> proxy = stub(ObjectProvider.class);
+      WorksheetEventServiceProxy serviceProxy = stub(WorksheetEventServiceProxy.class);
       WorksheetEventService[] service = new WorksheetEventService[1];
 
       lenient().when(serviceProxy.openWorksheet(
@@ -300,7 +301,7 @@ public class DatatestSpringDuplicateFixConfiguration {
       SecurityEngine securityEngine)
    {
       return new OpenWorksheetController(runtimeViewsheetManager, analyticRepository.unwrap(AssetRepository.class),
-         worksheetEventService, mock(OpenWorksheetControllerServiceProxy.class), securityEngine)
+         worksheetEventService, stub(OpenWorksheetControllerServiceProxy.class), securityEngine)
       {
          @Override
          protected WorksheetService getWorksheetEngine() {
@@ -351,7 +352,7 @@ public class DatatestSpringDuplicateFixConfiguration {
       IndexedStorage indexedStorage)
    {
       return new ScheduleTaskFolderService(scheduleManager, securityEngine,
-         datatestSecurityProvider, indexedStorage, mock(RenameTransformHandler.class));
+         datatestSecurityProvider, indexedStorage, stub(RenameTransformHandler.class));
    }
 
    @Bean
@@ -365,19 +366,19 @@ public class DatatestSpringDuplicateFixConfiguration {
    {
       return new ContentRepositoryTreeService(
          datatestSecurityProvider,
-         mock(XRepository.class),
+         stub(XRepository.class),
          resourcePermissionService,
-         mock(RepletRegistryService.class),
+         stub(RepletRegistryService.class),
          scheduleTaskFolderService,
-         mock(MVManager.class),
+         stub(MVManager.class),
          securityEngine,
          scheduleManager,
-         mock(DataSourceRegistry.class),
-         mock(DashboardManager.class),
-         mock(IndexedStorage.class),
-         mock(DashboardRegistryManager.class),
-         mock(LibManagerProvider.class),
-         mock(RecycleBin.class),
+         stub(DataSourceRegistry.class),
+         stub(DashboardManager.class),
+         stub(IndexedStorage.class),
+         stub(DashboardRegistryManager.class),
+         stub(LibManagerProvider.class),
+         stub(RecycleBin.class),
          repletRegistryManager);
    }
 
@@ -439,15 +440,15 @@ public class DatatestSpringDuplicateFixConfiguration {
    {
       return new DeployService(
          contentRepositoryTreeService, securityEngine,
-         mock(DataSourceRegistry.class), mock(IndexedStorage.class),
-         mock(DeployManagerService.class), mock(DashboardRegistryManager.class),
-         mock(LibManagerProvider.class), fileSystemService,
-         mock(RepletRegistryService.class));
+         stub(DataSourceRegistry.class), stub(IndexedStorage.class),
+         stub(DeployManagerService.class), stub(DashboardRegistryManager.class),
+         stub(LibManagerProvider.class), fileSystemService,
+         stub(RepletRegistryService.class));
    }
 
    @Bean
    public ComposerVSTableController composerVSTableController(RuntimeViewsheetRef runtimeViewsheetRef) {
-      return new ComposerVSTableController(runtimeViewsheetRef, mock(ComposerVSTableServiceProxy.class));
+      return new ComposerVSTableController(runtimeViewsheetRef, stub(ComposerVSTableServiceProxy.class));
    }
 
    @Bean
@@ -460,9 +461,9 @@ public class DatatestSpringDuplicateFixConfiguration {
    {
       return new ComposerVSTableService(
          coreLifecycleService, objectTreeService, objectModelFactoryService,
-         mock(VSBindingService.class), analyticRepository.unwrap(AssetRepository.class), viewsheetService,
-         mock(CrosstabDrillHandler.class),
-         mock(VSAssemblyInfoHandler.class));
+         stub(VSBindingService.class), analyticRepository.unwrap(AssetRepository.class), viewsheetService,
+         stub(CrosstabDrillHandler.class),
+         stub(VSAssemblyInfoHandler.class));
    }
 
    @Bean
@@ -494,7 +495,7 @@ public class DatatestSpringDuplicateFixConfiguration {
    private static ImportXLSControllerServiceProxy importXlsControllerServiceProxyDelegate(
       ImportXLSControllerService importXLSControllerService)
    {
-      ImportXLSControllerServiceProxy proxy = mock(ImportXLSControllerServiceProxy.class);
+      ImportXLSControllerServiceProxy proxy = stub(ImportXLSControllerServiceProxy.class);
       try {
          lenient().doAnswer(new Answer<Boolean>() {
             @Override
@@ -575,7 +576,7 @@ public class DatatestSpringDuplicateFixConfiguration {
       CoreLifecycleService coreLifecycleService, ViewsheetService viewsheetService)
    {
       return new VSChartBrushService(coreLifecycleService, viewsheetService,
-         mock(VSChartAreasServiceProxy.class));
+         stub(VSChartAreasServiceProxy.class));
    }
 
    /**
@@ -586,7 +587,7 @@ public class DatatestSpringDuplicateFixConfiguration {
       CoreLifecycleService coreLifecycleService, ViewsheetService viewsheetService)
    {
       return new VSChartZoomService(coreLifecycleService, viewsheetService,
-         mock(VSChartAreasServiceProxy.class));
+         stub(VSChartAreasServiceProxy.class));
    }
 
    /**
@@ -597,7 +598,7 @@ public class DatatestSpringDuplicateFixConfiguration {
    public VSCalendarService vsCalendarService(
       CoreLifecycleService coreLifecycleService, ViewsheetService viewsheetService)
    {
-      return new VSCalendarService(coreLifecycleService, mock(VSObjectPropertyService.class),
+      return new VSCalendarService(coreLifecycleService, stub(VSObjectPropertyService.class),
          viewsheetService);
    }
 
@@ -606,7 +607,7 @@ public class DatatestSpringDuplicateFixConfiguration {
       ViewsheetService viewsheetService, CoreLifecycleService coreLifecycleService)
    {
       return new VSChartShowDetailsService(viewsheetService, coreLifecycleService,
-         mock(VSChartAreasServiceProxy.class), mock(VSDialogService.class));
+         stub(VSChartAreasServiceProxy.class), stub(VSDialogService.class));
    }
 
    @Bean
@@ -618,18 +619,27 @@ public class DatatestSpringDuplicateFixConfiguration {
    {
       return new FileApiService(deployService, contentRepositoryTreeService,
          datatestSecurityProvider,
-         mock(DataSourceRegistry.class), mock(IndexedStorage.class),
-         mock(DataSpace.class), repletRegistryManager,
-         mock(KeyValueEngine.class), mock(BlobEngine.class));
+         stub(DataSourceRegistry.class), stub(IndexedStorage.class),
+         stub(DataSpace.class), repletRegistryManager,
+         stub(KeyValueEngine.class), stub(BlobEngine.class));
    }
 
    @Bean
    public DatabaseDatasourcesController databaseDatasourcesController() {
       return new DatabaseDatasourcesController(
-         mock(DatabaseDatasourcesService.class),
-         mock(DatabaseModelBrowserService.class),
-         mock(DataModelFolderManagerService.class),
-         mock(DataSourceService.class),
-         mock(XRepository.class));
+         stub(DatabaseDatasourcesService.class),
+         stub(DatabaseModelBrowserService.class),
+         stub(DataModelFolderManagerService.class),
+         stub(DataSourceService.class),
+         stub(XRepository.class));
+   }
+
+   /**
+    * A mock that answers its stubs but does not record its invocations ({@code stubOnly}). These mocks are beans
+    * that live as long as the test JVM and are called on every query; a recording mock keeps every call
+    * (millions in a long spec run) until the heap is full. Nothing verifies their calls.
+    */
+   private static <T> T stub(Class<T> type) {
+      return mock(type, withSettings().stubOnly());
    }
 }

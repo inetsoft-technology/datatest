@@ -92,7 +92,11 @@ import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent
 import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent
 import inetsoft.web.viewsheet.event.chart.VSChartZoomEvent
+import org.mockito.Mockito
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationContext
 import org.springframework.test.context.ContextConfiguration
+import spock.lang.Shared
 import spock.lang.Specification
 
 import java.lang.reflect.Method
@@ -140,6 +144,8 @@ import java.text.SimpleDateFormat
    ]
 )
 class VSSelPair_Spec extends Specification {
+   @Autowired
+   ApplicationContext context
    private static final String ORG = '^host-org'
 
    /**
@@ -332,13 +338,69 @@ class VSSelPair_Spec extends Specification {
       return map
    }
 
+   /** the viewsheet tests of the running case, closed after it (cleanup) */
+   private final List<ViewsheetTest> opened = []
+
+   /**
+    * A ViewsheetTest whose runtime viewsheet is closed when the case ends: kept open (with its heartbeat) it would
+    * only expire after 30 minutes, and the whole spec would not fit the heap of one JVM.
+    */
+   private ViewsheetTest viewsheetTest(String assetId, String caseName) {
+      ViewsheetTest vt = new ViewsheetTest(assetId, caseName)
+      opened << vt
+      return vt
+   }
+
+   def cleanup() {
+      opened.each { it.closeVS() }
+      recordingMocks(context).each { Mockito.clearInvocations(it) }
+   }
+
+   /** the beans of the test context that are mocks recording their invocations, found once */
+   @Shared
+   private List<Object> recording = null
+
+   /**
+    * The mocks of the test configuration that record their invocations (not stub-only), e.g. securityEngine of the
+    * product's test configuration: it is called on every permission check, about 150000 times in one case on one
+    * database, and kept every call until the heap was full. cleanup() clears the calls after each case; the stubs
+    * stay, and nothing verifies these calls.
+    */
+   private List<Object> recordingMocks(ApplicationContext context) {
+      if(recording == null) {
+         recording = context.getBeanDefinitionNames().collect { String name ->
+            try {
+               return context.getBean(name)
+            }
+            catch(Exception ignore) {
+               return null
+            }
+         }.findAll {
+            it != null && Mockito.mockingDetails(it).isMock() &&
+               !Mockito.mockingDetails(it).getMockCreationSettings().isStubOnly()
+         }
+      }
+
+      return recording
+   }
+
+   /**
+    * Open the viewsheet of vt (vt.asset_id) again, closing the one vt had open: a case opens a viewsheet many times
+    * (once per table, or again to clear a selection); the replaced ones are closed instead of waiting to be recycled.
+    * A sandbox taken before is not used afterwards.
+    */
+   private static void open(ViewsheetTest vt) {
+      vt.closeVS()
+      vt.initVS(null)
+   }
+
    def setupSpec() {
       ViewsheetTest.initHome(this.class.getName())
    }
 
    def 'selNull_#db' () {
       String name = 'vsSelNull_' + db
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'selNull_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^' + name, 'selNull_' + db)
       vt.ensurePrincipal()
       build(vt, 'pairStrings1_' + db, 'vsEq_' + db, name) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
          addListAndTree(vs, t, c)
@@ -348,7 +410,7 @@ class VSSelPair_Spec extends Specification {
 
       ['list', 'tree'].each { kind ->
          String sel = kind == 'list' ? 'SL' : 'ST'
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          Map<String, SelectionValue> pItems = items(box, sel + 'P')
          Map<String, SelectionValue> mItems = items(box, sel + 'M')
@@ -357,7 +419,7 @@ class VSSelPair_Spec extends Specification {
          List<String> keys = ((pItems.keySet() as List<String>) + (mItems.keySet() as List<String>)).unique()
 
          keys.each { String key ->
-            vt.initVS(null)
+            open(vt)
             String a = 'no item'
             String b = 'no item'
 
@@ -475,7 +537,7 @@ class VSSelPair_Spec extends Specification {
                                               (TimeInfo.NUMBER): 'number']
 
    def 'rangeDates_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsRangeDates_' + db, 'rangeDates_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsRangeDates_' + db, 'rangeDates_' + db)
       List<String> problems = ranges(vt, db, RANGES)
 
       expect:
@@ -487,7 +549,7 @@ class VSSelPair_Spec extends Specification {
    }
 
    def 'rangeNumbers_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsRangeNumbers_' + db, 'rangeNumbers_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsRangeNumbers_' + db, 'rangeNumbers_' + db)
       List<String> problems = ranges(vt, db, NUMBER_RANGES)
 
       expect:
@@ -530,7 +592,7 @@ class VSSelPair_Spec extends Specification {
 
          ranges.each { List r ->
             String label = col + ' ' + UNITS[unit] + ' ' + r[3] + (incl ? '..' : '->') + r[4]
-            vt.initVS(null)
+            open(vt)
             ViewsheetSandbox box = sandbox(vt)
             List<String> errs = ['P', 'M'].collect { t ->
                slide(vt, box, 'RS' + t, r[3], r[4], unit == TimeInfo.NUMBER)
@@ -578,7 +640,7 @@ class VSSelPair_Spec extends Specification {
    ]
 
    def 'calendar_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsCalendarTs_' + db, 'calendar_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsCalendarTs_' + db, 'calendar_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -606,7 +668,7 @@ class VSSelPair_Spec extends Specification {
             String label = col + ' ' + r[0] + ' ' + r[2].join(',')
             boolean dual = r[1]
             List<String> dates = r[2]
-            vt.initVS(null)
+            open(vt)
 
             ['P', 'M'].each { t ->
                def event = ImmutableCalendarSelectionEvent.builder()
@@ -656,7 +718,7 @@ class VSSelPair_Spec extends Specification {
    ].collectMany { r -> ['Sum', 'Average'].collect { r + [it] } }
 
    def 'selAgg_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsSelAggStr_' + db, 'selAgg_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsSelAggStr_' + db, 'selAgg_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -725,7 +787,7 @@ class VSSelPair_Spec extends Specification {
 
    def 'compositeSlider_#db' () {
       String name = 'vsCompositeSlider_' + db
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'compositeSlider_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^' + name, 'compositeSlider_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -740,7 +802,7 @@ class VSSelPair_Spec extends Specification {
          vs.addAssembly(slider)
       }
 
-      vt.initVS(null)
+      open(vt)
       ViewsheetSandbox box = sandbox(vt)
       box.resetAll(new ChangedAssemblyList())
       Map<String, List<SelectionValue>> ticks = ['P', 'M'].collectEntries { t ->
@@ -756,7 +818,7 @@ class VSSelPair_Spec extends Specification {
          int last = r[0] == r[1] ? first + 1 : ticks.P.findIndexOf { product(it) == r[1] }
          String expected = first < 0 || last <= first ? null :
             idList(ticks.P[first..last].collect { product(it) })
-         vt.initVS(null)
+         open(vt)
          List<String> got = ['P', 'M'].collect { t ->
             int s = ticks[t].findIndexOf { product(it) == r[0] }
             int e = r[0] == r[1] ? s + 1 : ticks[t].findIndexOf { product(it) == r[1] }
@@ -820,7 +882,7 @@ class VSSelPair_Spec extends Specification {
 
    def 'mixedMerge_#db' () {
       String name = 'vsMixedMerge_' + db
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'mixedMerge_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^' + name, 'mixedMerge_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -838,12 +900,12 @@ class VSSelPair_Spec extends Specification {
 
       MIXED.each { List r ->
          String label = r[0]
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          Map<String, Map<String, SelectionValue>> all = ['SVP', 'SEP', 'SVM', 'SEM'].collectEntries {
             [(it): items(box, it)]
          }
-         vt.initVS(null)
+         open(vt)
 
          // a side without one of the items is not selected
          List<String> missing = ['P', 'M'].collect { t ->
@@ -932,7 +994,7 @@ class VSSelPair_Spec extends Specification {
                                                   int: ['pairNumbers1_', 'intEq_', [4, 5, 6, 8, 11]]]
 
    def 'chartDate_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsChartDateTs_' + db, 'chartDate_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsChartDateTs_' + db, 'chartDate_' + db)
       vt.ensurePrincipal()
       // the expected week of year, week and day of week of CHARTS count from Sunday
       assert Tool.getFirstDayOfWeek() == Calendar.SUNDAY: 'CHARTS expects weeks that start on Sunday (week.start ' +
@@ -950,7 +1012,7 @@ class VSSelPair_Spec extends Specification {
             charts.eachWithIndex { e, i -> addChart(vs, 'C' + i + t, t, c, id, e.value) }
          }
 
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          charts.eachWithIndex { e, i ->
             List<String> got = ['P', 'M'].collect { t ->
@@ -1026,7 +1088,7 @@ class VSSelPair_Spec extends Specification {
    ]
 
    def 'dateCompare_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsDateCompareTs_' + db, 'dateCompare_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsDateCompareTs_' + db, 'dateCompare_' + db)
       vt.ensurePrincipal()
       assert Tool.getFirstDayOfWeek() == Calendar.SUNDAY: 'DC_CHARTS expects weeks that start on Sunday ' +
          '(week.start unset), the first day of week is ' + Tool.getFirstDayOfWeek()
@@ -1052,7 +1114,7 @@ class VSSelPair_Spec extends Specification {
                }
             }
 
-            vt.initVS(null)
+            open(vt)
             ViewsheetSandbox box = sandbox(vt)
             // every chart's data, as the viewer gets them; the last chart is judged
             List<String> got = []
@@ -1339,7 +1401,7 @@ class VSSelPair_Spec extends Specification {
                                                     'pairNumbers2_': 'Rl', 'pairStrings1_': 'Vs']
 
    def 'brush_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsBrush_' + db, 'brush_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsBrush_' + db, 'brush_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -1365,7 +1427,7 @@ class VSSelPair_Spec extends Specification {
             vs.addAssembly(assembly)
          }
 
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          Map<String, List<String>> points = ['P', 'M'].collectEntries { t ->
             DataSet data = (DataSet) box.getData('C' + t)
@@ -1381,7 +1443,7 @@ class VSSelPair_Spec extends Specification {
             }
 
             // brush: the rows of the table on the same worksheet table
-            vt.initVS(null)
+            open(vt)
             List<String> brushed = ['P', 'M'].collect { t ->
                if(selected(t) == null) {
                   return 'no point'
@@ -1406,7 +1468,7 @@ class VSSelPair_Spec extends Specification {
                            'brush:' + chart + ' ' + point + '_' + db, a, b, spec[3][point], problems)
 
             // Show Details of the point
-            vt.initVS(null)
+            open(vt)
             List<String> details = ['P', 'M'].collect { t ->
                if(selected(t) == null) {
                   return 'no point'
@@ -1478,7 +1540,7 @@ class VSSelPair_Spec extends Specification {
    ]
 
    def 'exclude_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsExclude_' + db, 'exclude_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsExclude_' + db, 'exclude_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -1512,7 +1574,7 @@ class VSSelPair_Spec extends Specification {
             vs.addAssembly(assembly)
          }
 
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          String measure = ((ChartVSAssembly) box.getViewsheet().getAssembly('CP')).getVSChartInfo().getYField(0)
             .getFullName()
@@ -1522,7 +1584,7 @@ class VSSelPair_Spec extends Specification {
 
          excludes.each { List<String> pts ->
             String label = pts.join(' + ')
-            vt.initVS(null)
+            open(vt)
             List<String> result = ['P', 'M'].collect { t ->
                try {
                   for(String point : pts) {
@@ -1720,7 +1782,7 @@ class VSSelPair_Spec extends Specification {
 
    def 'crosstabTotal_#db' () {
       String name = 'vsCrosstabTotal_' + db
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'crosstabTotal_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^' + name, 'crosstabTotal_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -1761,7 +1823,7 @@ class VSSelPair_Spec extends Specification {
          }
       }
 
-      vt.initVS(null)
+      open(vt)
       ViewsheetSandbox box = sandbox(vt)
 
       CROSSTABS.eachWithIndex { e, i ->
@@ -1806,7 +1868,7 @@ class VSSelPair_Spec extends Specification {
          }
       }
 
-      vt.initVS(null)
+      open(vt)
       box = sandbox(vt)
 
       CROSSTAB_YEARS.eachWithIndex { e, i ->
@@ -1926,7 +1988,7 @@ class VSSelPair_Spec extends Specification {
    ]
 
    def 'selNumbers_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsSelNumbers_' + db, 'selNumbers_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsSelNumbers_' + db, 'selNumbers_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -1943,7 +2005,7 @@ class VSSelPair_Spec extends Specification {
          spec[2].eachWithIndex { v, i -> byValue.computeIfAbsent(number(v as String)) { [] } << i + 1 }
          byValue['null'] = (12..25).toList()
 
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          Map<String, Map<String, SelectionValue>> items = ['P', 'M'].collectEntries { t ->
             Map<String, SelectionValue> map = new LinkedHashMap<>()
@@ -1954,7 +2016,7 @@ class VSSelPair_Spec extends Specification {
          lines << col + ' items M: ' + items.M.keySet().join(', ')
 
          ((items.P.keySet() as List<String>) + (items.M.keySet() as List<String>)).unique().each { String key ->
-            vt.initVS(null)
+            open(vt)
             ['P', 'M'].each { t ->
                if(items[t][key]) {
                   select(vt, 'SL' + t, items[t][key])
@@ -2028,7 +2090,7 @@ class VSSelPair_Spec extends Specification {
 
    def 'nullMeasures_#db' () {
       String name = 'vsNullMeasures_' + db
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'nullMeasures_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^' + name, 'nullMeasures_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -2086,7 +2148,7 @@ class VSSelPair_Spec extends Specification {
          }
       }
 
-      vt.initVS(null)
+      open(vt)
       ViewsheetSandbox box = sandbox(vt)
 
       NULL_COMPONENTS.eachWithIndex { e, i ->
@@ -2170,10 +2232,6 @@ class VSSelPair_Spec extends Specification {
    }
 
    /**
-    * Group a table by its column group (-1: no group) and aggregate its column agg with formula; the other
-    * columns are left out of the table.
-    */
-   /**
     * Input components as variables (vsInputVar): column -> [sheet, table, the values of products 1-11 (ws_pair_gen.py;
     * NULL for 12-25; DT by its day: on Oracle the DATE keeps a time of day, but the column has the type date and
     * both sides compare days), components]. Each component
@@ -2206,7 +2264,7 @@ class VSSelPair_Spec extends Specification {
    ]
 
    def 'inputVar_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsInputVar_' + db, 'inputVar_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsInputVar_' + db, 'inputVar_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -2224,7 +2282,7 @@ class VSSelPair_Spec extends Specification {
             byValue.computeIfAbsent(inputKey(v, date)) { [] } << i + 1
          }
 
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          box.resetAll(new ChangedAssemblyList())
          Object[] items = ((ListInputVSAssembly) box.getViewsheet().getAssembly('combo')).getValues() ?: new Object[0]
@@ -2467,6 +2525,10 @@ class VSSelPair_Spec extends Specification {
       repository.setSheet(AssetEntry.createAssetEntry('1^128^__NULL__^' + name + ORG), vs, vt.principal, true)
    }
 
+   /**
+    * Group a table by its column group (-1: no group) and aggregate its column agg with formula; the other
+    * columns are left out of the table.
+    */
    private static void aggregate(TableAssembly t, int group, int agg, AggregateFormula formula) {
       ColumnSelection cols = t.getColumnSelection(false)
       AggregateInfo ainfo = new AggregateInfo()
@@ -2496,7 +2558,7 @@ class VSSelPair_Spec extends Specification {
    private static void eachItem(ViewsheetTest vt, String sel, String kind, String db, List<String> lines,
                                 List<String> problems, Closure<String> expected)
    {
-      vt.initVS(null)
+      open(vt)
       ViewsheetSandbox box = sandbox(vt)
       Map<String, SelectionValue> pItems = items(box, sel + 'P')
       Map<String, SelectionValue> mItems = items(box, sel + 'M')
@@ -2504,7 +2566,7 @@ class VSSelPair_Spec extends Specification {
       lines << kind + ' M: ' + mItems.keySet().join(', ')
 
       ((pItems.keySet() as List<String>) + (mItems.keySet() as List<String>)).unique().each { String key ->
-         vt.initVS(null)
+         open(vt)
          ['P', 'M'].each { t ->
             Map<String, SelectionValue> its = t == 'P' ? pItems : mItems
 
@@ -2536,7 +2598,7 @@ class VSSelPair_Spec extends Specification {
    private static void selectOnly(ViewsheetTest vt, String sel, String kind, String db, List<String> lines,
                                   List<String> problems)
    {
-      vt.initVS(null)
+      open(vt)
       ViewsheetSandbox box = sandbox(vt)
       Map<String, SelectionValue> pItems = items(box, sel + 'P')
       Map<String, SelectionValue> mItems = items(box, sel + 'M')
