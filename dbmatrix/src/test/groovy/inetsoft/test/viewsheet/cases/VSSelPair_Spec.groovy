@@ -197,8 +197,8 @@ class VSSelPair_Spec extends Specification {
           'also matches the group abc', ['Informix'], ["group:'ABC'", "group:'abc'", "group:'abc '", "count:'1'"])
       String aggItem = '#82976: the item of an aggregated column is a double; an average with more digits does ' +
          'not equal the aggregate, so selecting it keeps no row'
-      put('#82976 (partly fixed): the pushed item of a sum above 2^53 is exact now; in memory the sum is the ' +
-          'double 5.404319552844595E16 and selecting that item keeps no row', all, ['big sum'])
+      // (the big sum of #82976, the in-memory item of a sum above 2^53, selects its row in community 9200552005:
+      // its entries were removed)
       put(aggItem, ['Oracle', 'MySQL'], ['big average', 'int average', 'dec average'])
       put(aggItem, ['DB2'], ['dec average'])
       // (the PostgreSQL query failures of #82976 are fixed in community 6ed9cd483b: their entries were removed)
@@ -280,11 +280,7 @@ class VSSelPair_Spec extends Specification {
       num('#83055 (fixed on PostgreSQL, not on DB2): the Float value on a REAL SQL expression column is bound as ' +
           'a Float, DB2 compares the REAL as a DOUBLE and 0.1 and the like do not match (bound as a string ' +
           'before #83026, it matched)', 'DB2', 'rl', ['-0.1', '0.1', '0.15', '0.3333333', '2.718'])
-      String merged = '#83027: above 2^53 the list shows 2^53 and 2^53+1 as one item, pushed and in memory keep ' +
-         'different ones'
-      num(merged + ' (Oracle NUMBER(19))', 'Oracle', 'big', ['9007199254740992', '9007199254740993'])
-      num(merged + ' (PostgreSQL BIGINT expression, as on Oracle)', 'PostgreSQL', 'big',
-          ['9007199254740992', '9007199254740993'])
+      // (#83027, 2^53 and 2^53+1 shown as one item, is fixed in community 9200552005: its entries were removed)
 
       // exclude: keys "exclude:<chart> <point or p1 + p2>_<db>"
       put('#78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; ' +

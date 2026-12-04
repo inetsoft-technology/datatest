@@ -152,7 +152,7 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | #78887 / #79386 内存不区分大小写，下推按库排序规则；尾部空格、SQL Server 不区分大小写（数据库规则） | selNull 'abc'、'ABC'；mixedMerge vs abc |
 | 数据库规则：下推的列表是 SELECT DISTINCT，按库的排序规则把项合并，内存列表里有、下推列表里没有 | MySQL、SQL Server 的 'ABC'；Derby、DB2、SQL Server 的 'abc ' |
 | 数据库规则（#82382）：在库里分组按库的大小写、尾部空格规则，内存忽略大小写、保留尾部空格；Informix 上选择在内存执行（#82642），'ABC' 也选中 abc 组 | selAgg 的分组项和计数项（MySQL 以外） |
-| #82976 聚合列的项是 double：位数多的平均值选中后没有行；BIGINT 求和超过 2^53 时下推已正确，内存一侧的项（double）选中后没有行 | selAgg：big sum（7 个库）；Oracle、MySQL 的平均值，DB2 的 dec average |
+| #82976 聚合列的项是 double：位数多的平均值选中后没有行（BIGINT 求和超过 2^53 已修好） | selAgg：Oracle、MySQL 的平均值，DB2 的 dec average |
 | #82976 修复带来的回归：REAL 聚合的项改按数值绑定（原来按字符串），下推选中后没有行 | selAgg：rl sum（PostgreSQL）、rl average（DB2） |
 | 拆分执行：VS = abc 在 SQL（按库规则），E = abc 在内存，结果是两者都保留的行 | mixedMerge both abc（Oracle、PostgreSQL、Derby、DB2） |
 | 数据库规则：DB2 上整数列的平均取整（同 #76921，已拒绝） | chartDate 不带排名的图表、dateCompare 平均值不是整数的用例（DB2） |
@@ -162,7 +162,6 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | 数据库规则：尾部空格，'abc ' 下推时不是单独的点 | exclude vs、vs named group 的 'abc '（Derby、SQL Server、DB2） |
 | #83179 exclude 含空白成员的 named group，`OR 组 IS NULL` 变成原始列的 `IS NULL`，组里的 NULL 行留下；#83180 Oracle 上取反的 `= ''` 永不成立，下推只剩 NULL 行 | exclude vs named group G、G + H（7 个库；#83180 只在 Oracle） |
 | 数据库规则：DB2 上整数列的平均取整（同 #76921） | crosstabTotal average, no totals、year average, no totals（DB2） |
-| #83027 超过 2^53 的相邻值在列表里合成一项，两边保留的不同 | selNumbers big 9007199254740992、9007199254740993（Oracle NUMBER(19)、PostgreSQL BIGINT 表达式） |
 | #83055（PostgreSQL 已修好，DB2 未修好）：REAL 表达式列上的 Float 值按 Float 绑定，DB2 把 REAL 提升为 DOUBLE 比较，0.1 等不相等；#83026 修复前按字符串绑定能匹配 | selNumbers rl（DB2 上 -0.1、0.1、0.15、0.3333333、2.718） |
 | 数据库规则：Derby 上 DECIMAL 的平均截到 4 位小数 | nullMeasures chart（Derby） |
 | #83267 列表模型把时间戳写成不带毫秒的字符串，选 .500 的项变成 .000 那一项 | inputVar combo、radio、check 的 ts 2020-03-01 00:00:00.500（7 个库） |
@@ -172,7 +171,7 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | #83276 第一张图表的日期比较条件留在共用的 ws 表上，绑定这张表的第二张图表两者都有（没有 03-01 的行；Informix 上在内存执行也一样），绑定镜像 M 的图表正确 | dateCompare 两张图表（ts、dt，7 个库；dt 在 SQL Server 上为 #83278） |
 | #83277 自定义时段到结束日的 00:00 为止，结束日其余时间的行被丢掉 | dateCompare ts custom（7 个库）、dt custom（Oracle：DATE 带时分秒） |
 
-基线和上表对应 stylebi main community `6ed9cd483b`（2026-12-03 构建），inputVar、dateCompare、chartDate、brush、exclude 对应 `9200552005`（2026-12-04 构建）。#82200、#82639、#82640、#82643、#82645、#82974、#82975、#82977、#82978、#83007、#83008、#83009、#83022、#83026、#83028 已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
+基线和上表对应 stylebi main community `6ed9cd483b`（2026-12-03 构建），inputVar、dateCompare、chartDate、brush、exclude、selAgg、selNumbers 对应 `9200552005`（2026-12-04 构建）。#82200、#82639、#82640、#82643、#82645、#82974、#82975、#82977、#82978、#83007、#83008、#83009、#83022、#83026、#83027、#83028 已修复，#82976 的 BIGINT 求和已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
 
 `ALLOWED` 的条目按点、按项逐个列出（`brush:<图> <点>_<库>`、`num:<列> <项>_<库>` 等），一个条目只对应一个已知差异；没有条目的差异、不再有差异的条目、对应的点或项已不存在（从没被判定）的条目都让用例失败。
 
