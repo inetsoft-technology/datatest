@@ -2,6 +2,8 @@ package inetsoft.test.viewsheet.cases
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import inetsoft.graph.data.DataSet
+import inetsoft.mv.data.MVQuery
+import inetsoft.report.TableFilter
 import inetsoft.report.TableLens
 import inetsoft.report.composition.ChangedAssemblyList
 import inetsoft.report.composition.RuntimeViewsheet
@@ -12,6 +14,7 @@ import inetsoft.report.composition.execution.ChartVSAQuery
 import inetsoft.report.composition.execution.CrosstabVSAQuery
 import inetsoft.report.composition.execution.CubeVSAQuery
 import inetsoft.report.composition.execution.ViewsheetSandbox
+import inetsoft.report.composition.graph.VSDataSet
 import inetsoft.test.ConfigurationContextInitializer
 import inetsoft.test.IntegrationTestConfiguration
 import inetsoft.test.SreeHome
@@ -19,6 +22,7 @@ import inetsoft.test.SreeProperty
 import inetsoft.test.core.DatatestBaseConfiguration
 import inetsoft.test.core.DatatestSpringDuplicateFixConfiguration
 import inetsoft.test.modules.ViewsheetTest
+import inetsoft.test.mv.MaterializedViewResource
 import inetsoft.test.worksheet.cases.WSPair_Spec
 import inetsoft.uql.ColumnSelection
 import inetsoft.uql.ConditionItem
@@ -209,9 +213,9 @@ class VSSelPair_Spec extends Specification {
       put(aggItem, ['DB2'], ['dec average'])
       // (the PostgreSQL query failures of #82976 are fixed in community 6ed9cd483b: their entries were removed)
       String realAgg = '#82976 (regression of its fix): the item of a REAL aggregate is bound as a number now, ' +
-         'not as a string; the pushed selection keeps no row (PostgreSQL REAL sum 4.8013334, DB2 REAL average)'
+         'not as a string; the pushed selection keeps no row (PostgreSQL REAL sum 4.8013334)'
       put(realAgg, ['PostgreSQL'], ['rl sum'])
-      put(realAgg, ['DB2'], ['rl average'])
+      // (the DB2 REAL average selects its row in community 9cd2efe70b, #83055 PR 9275: its entry was removed)
 
       // compositeSlider: keys "composite <first>..<last>_<db>" (#82975, ranges by the database collation, fixed:
       // the range runs in memory; #82974, the '' tick, fixed in community 6ed9cd483b)
@@ -335,6 +339,53 @@ class VSSelPair_Spec extends Specification {
       put('database rule: SQL Server compares a DATETIME column with the parameter as datetime2, where the stored ' +
           '.997 is .9966667', ['SQLServer'], ['in:combo ts 2020-02-29 23:59:59.997', 'in:radio ts 2020-02-29 23:59:59.997',
                                               "in:text ts '2020-02-29 23:59:59.997'"])
+
+      // mv: keys "mv:<group> <item, range or rows>_<db>", without MV vs with MV
+      String mvCase = '#83416: with MV = matches the exact value (case, trailing blanks); without MV the pushed ' +
+         'selection follows the database collation and its DISTINCT merges the variants into one item'
+      put(mvCase, ['MySQL', 'Derby', 'SQLServer', 'DB2', 'Informix'], ["mv:str 'abc'"])
+      put(mvCase, ['MySQL', 'SQLServer', 'Informix'], ["mv:str 'ABC'"])
+      put(mvCase, ['Derby', 'SQLServer', 'DB2'], ["mv:str 'abc '"])
+      put("#83416 (note): the MV turns '' into NULL, row 6 shows null with MV (on Oracle '' is NULL anyway)",
+          all - 'Oracle', ['mv:str rows'])
+      String mvReal = '#83426: with MV the item of a REAL value that is not exact in binary is the float widened ' +
+         'to double, and selecting it keeps every row'
+      List<String> reals = ['-0.1', '0.1', '0.15', '0.3333333', '2.718']
+      List<String> widened = ['-0.10000000149011612', '0.10000000149011612', '0.15000000596046448',
+                              '0.3333333134651184', '2.7179999351501465']
+      // MySQL: the column is DOUBLE
+      put(mvReal, all - 'MySQL', (reals + widened).collect { 'mv:num:rl ' + it })
+      put('#82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the ' +
+          'table, 2^53 and 2^53 + 1 are one item', all,
+          ['-9007199254740992', '-9007199254740993', '9007199254740992', '9007199254740993', '9007199254740995',
+           '9007199254740996', 'rows'].collect { 'mv:num:big ' + it })
+      put('#83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges ' +
+          'select the same rows)', all,
+          ['tsday', 'tsdayExcl', 'tshour', 'tshourExcl', 'tsmonth', 'tsmonthExcl', 'tsyear', 'tsyearExcl']
+             .collect { 'mv:range:' + it + ' rows' })
+      put('#83422: the MV keeps an Oracle DATE as a date, the time of day is lost (the ranges select the same rows)',
+          ['Oracle'], ['dtday', 'dtdayExcl', 'dtmonth'].collect { 'mv:range:' + it + ' rows' })
+      put('#83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the charts give ' +
+          'the same groups)', all, ['mv:chart:ts rows'])
+      put('#83422: the MV keeps an Oracle DATE as a date, the time of day is lost (the charts give the same groups)',
+          ['Oracle'], ['mv:chart:dt rows'])
+      put('database rule: without MV DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in ' +
+          '#76921); with MV the average is computed on the MV and is right', ['DB2'],
+          ['year', 'quarter', 'month', 'week', 'day', 'hour', 'quarterOfYear', 'monthOfYear', 'weekOfYear',
+           'dayOfMonth', 'dayOfWeek', 'hourOfDay'].collect { 'mv:chart:ts ts ' + it } +
+          ['month', 'week', 'day', 'dayOfWeek'].collect { 'mv:chart:dt dt ' + it })
+      put('#83278: without MV SQL Server\'s week expression on a DATE column fails; with MV the week is computed on ' +
+          'the MV and is right', ['SQLServer'], ['mv:chart:dt dt week'])
+      put('database rule: without MV Derby cuts the average of a DECIMAL to 4 decimals (1.2749); with MV it is 1.275',
+          ['Derby'], ['mv:nullm chart'])
+      String epoch = '#83422 (note): the MV keeps a timestamp as whole seconds in an unsigned int where 0 is NULL: ' +
+         'the epoch and its first second read back as NULL, 2^32 s as NULL, 2^32 + 1 s as 1970-01-01 00:00:01 UTC'
+      put(epoch, all, ['mv:epoch ep values', 'mv:epoch eq values', 'mv:epoch rows'])
+      put(epoch + '; the slider does not select the two NULLs', all, ['mv:epoch ep years 1950..1970'])
+      put('#83422: the MV keeps an Oracle DATE as a date (the values are right)', ['Oracle'], ['mv:epoch ed values'])
+      put('database rule: without MV DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in ' +
+          '#76921); with MV the average is right', ['DB2'],
+          ['mv:epoch ep by year', 'mv:epoch ed by year', 'mv:epoch eq by year'])
       return map
    }
 
@@ -998,16 +1049,8 @@ class VSSelPair_Spec extends Specification {
       List<String> lines = []
       List<String> problems = []
 
-      CHART_TABLES.each { String tkey, List src ->
-         Map<String, List> charts = CHARTS.findAll { it.value[0] == tkey }
-         String name = 'vsChartDate' + tkey.capitalize() + '_' + db
-         vt.asset_id = '1^128^__NULL__^' + name
-         build(vt, src[0] + db, src[1] + db, name, src[2], null) {
-            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
-            String id = cols.getAttribute(0).getName()
-            charts.eachWithIndex { e, i -> addChart(vs, 'C' + i + t, t, c, id, e.value) }
-         }
-
+      CHART_TABLES.keySet().each { String tkey ->
+         Map<String, List> charts = buildCharts(vt, db, tkey, 'vsChartDate' + tkey.capitalize() + '_' + db)
          open(vt)
          ViewsheetSandbox box = sandbox(vt)
          charts.eachWithIndex { e, i ->
@@ -1043,6 +1086,24 @@ class VSSelPair_Spec extends Specification {
 
       where:
       db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Build the viewsheet name (vt.asset_id is set to it) with the CHARTS of table tkey (CHART_TABLES) as C&lt;i&gt;P and
+    * C&lt;i&gt;M.
+    * @return the charts, in the order of their index i
+    */
+   private static Map<String, List> buildCharts(ViewsheetTest vt, String db, String tkey, String name) {
+      List src = CHART_TABLES[tkey]
+      Map<String, List> charts = CHARTS.findAll { it.value[0] == tkey }
+      vt.asset_id = '1^128^__NULL__^' + name
+      build(vt, src[0] + db, src[1] + db, name, src[2], null) {
+         Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         String id = cols.getAttribute(0).getName()
+         charts.eachWithIndex { e, i -> addChart(vs, 'C' + i + t, t, c, id, e.value) }
+      }
+
+      return charts
    }
 
    /**
@@ -2048,6 +2109,422 @@ class VSSelPair_Spec extends Specification {
    }
 
    /**
+    * The same selections without and with an MV. Each group builds its own viewsheet (vsMV&lt;group&gt;_&lt;db&gt;),
+    * runs its selections on TP without an MV (pushed, or in memory where the case above says so), creates the MVs
+    * of the viewsheet (MaterializedViewResource, full data, bypass VPM), checks that TP reads its MV, and runs the
+    * same selections again; the MVs are removed afterwards. The rows of the two runs are judged against each other
+    * and against the expected rows of the case the group comes from, under "mv:&lt;group&gt; &lt;item&gt;_&lt;db&gt;"; the
+    * unselected rows of TP (all columns) are judged under "mv:&lt;group&gt; rows_&lt;db&gt;". Groups: str (the selNull
+    * list), num:&lt;col&gt; (SEL_NUMBERS lists), one per slider of RANGES (rangeDates), chart:&lt;table&gt; (the CHARTS of
+    * chartDate) and nullm (the nullMeasures chart and crosstabs); for the last two the components that do not read
+    * the MV are written to the summary (ranked charts do not use it). The analysis also makes an MV for M, which is
+    * not used here.
+    */
+   def 'mv_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsMVStr_' + db, 'mv_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      // strings: the selNull data
+      vt.asset_id = '1^128^__NULL__^vsMVStr_' + db
+      build(vt, 'pairStrings1_' + db, 'vsEq_' + db, 'vsMVStr_' + db) { Viewsheet vs, String t, DataRef c,
+                                                                         ColumnSelection cols ->
+         addList(vs, 'SL' + t, t, c)
+      }
+      withAndWithoutMV(vt, db, 'str', lines, problems,
+                       { ViewsheetSandbox box -> items(box, 'SLP').keySet() as List<String> },
+                       selecting(vt) { String key -> select(vt, 'SLP', items(sandbox(vt), 'SLP')[key]) },
+                       // shown keys: null is the item of NULL (and '' merged into it), 'null' the text
+                       { String key -> key == 'null' ? EXPECTED[''] : key == "'null'" ? EXPECTED['null'] : null })
+
+      // numbers: the selNumbers lists
+      SEL_NUMBERS.each { String col, List spec ->
+         String name = 'vsMVNum' + col.capitalize() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            addList(vs, 'SL' + t, t, c)
+         }
+
+         Map<String, List<Integer>> byValue = [:]
+         spec[2].eachWithIndex { v, i -> byValue.computeIfAbsent(number(v as String)) { [] } << i + 1 }
+         byValue['null'] = (12..25).toList()
+         def numberItems = { ViewsheetSandbox box ->
+            Map<String, SelectionValue> map = new LinkedHashMap<>()
+            items(box, 'SLP').values().each { map[numberItem(it)] = it }
+            map
+         }
+         withAndWithoutMV(vt, db, 'num:' + col, lines, problems,
+                          { ViewsheetSandbox box -> numberItems(box).keySet() as List<String> },
+                          selecting(vt) { String key -> select(vt, 'SLP', numberItems(sandbox(vt))[key]) },
+                          { String key -> byValue[key] ? idList(byValue[key]) : null })
+      }
+
+      // dates: the rangeDates sliders
+      RANGES.groupBy { it[0] + UNITS[it[1]] + (it[2] ? '' : 'Excl') }.each { String key, List<List> ranges ->
+         String col = ranges[0][0]
+         int unit = ranges[0][1]
+         boolean incl = ranges[0][2]
+         String name = 'vsMVRange' + key.capitalize() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, RANGE_SHEETS[col] + db, col + 'Eq_' + db, name, ranges[0][6]) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            TimeSliderVSAssembly slider = new TimeSliderVSAssembly(vs, 'RS' + t)
+            slider.setTableName(t)
+            SingleTimeInfo info = new SingleTimeInfo()
+            info.setDataRef(c)
+            info.setRangeTypeValue(unit)
+            slider.setTimeInfo(info)
+            slider.setUpperInclusiveValue(incl)
+            vs.addAssembly(slider)
+         }
+
+         Map<String, List> byLabel = ranges.collectEntries { r ->
+            [(col + ' ' + UNITS[unit] + ' ' + r[3] + (incl ? '..' : '->') + r[4]): r]
+         }
+         withAndWithoutMV(vt, db, 'range:' + key, lines, problems,
+                          { ViewsheetSandbox box -> byLabel.keySet() as List<String> },
+                          selecting(vt) { String label ->
+                             List r = byLabel[label]
+                             String err = slide(vt, sandbox(vt), 'RSP', r[3], r[4], unit == TimeInfo.NUMBER)
+
+                             if(err != null) {
+                                throw new IllegalStateException(err)
+                             }
+                          },
+                          { String label -> byLabel[label][5] })
+      }
+
+      // aggregates: the chartDate charts (date levels, Top N, Others, an INT sum above 2^31)
+      CHART_TABLES.keySet().each { String tkey ->
+         Map<String, List> charts = buildCharts(vt, db, tkey, 'vsMVChart' + tkey.capitalize() + '_' + db)
+         List<String> names = charts.keySet() as List<String>
+         withAndWithoutMV(vt, db, 'chart:' + tkey, lines, problems,
+                          { ViewsheetSandbox box -> names },
+                          { String key -> chartRows((DataSet) sandbox(vt).getData('C' + names.indexOf(key) + 'P')) },
+                          { String key -> charts[key][3] },
+                          names.collectEntries { [(it): 'C' + names.indexOf(it) + 'P'] })
+      }
+
+      // aggregates of a measure with NULLs: the nullMeasures chart and crosstabs
+      List<String> idv = buildNullMeasures(vt, db, 'vsMVNullMeasures_' + db)
+      List<String> components = NULL_COMPONENTS.keySet() as List<String>
+      withAndWithoutMV(vt, db, 'nullm', lines, problems,
+                       { ViewsheetSandbox box -> components },
+                       { String key ->
+                          int i = components.indexOf(key)
+                          nullItems(sandbox(vt), 'N' + i + 'P', NULL_COMPONENTS[key][0] == 'chart', idv[0], idv[1])
+                       },
+                       { String key -> nullExpected(NULL_COMPONENTS[key]) },
+                       components.collectEntries { [(it): 'N' + components.indexOf(it) + 'P'] })
+
+      // dates at the edges of the MV storage: the EP and ED columns added at runtime (EPOCH_TS, EPOCH_DT)
+      epochGroup(vt, db, lines, problems)
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['mv:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Select each key of a group of mv_#db on its P side and read the rows of TP.
+    * @param apply selects one key in the opened viewsheet (throws when it cannot)
+    * @return the result closure of withAndWithoutMV
+    */
+   private static Closure<String> selecting(ViewsheetTest vt, Closure apply) {
+      return { String key ->
+         try {
+            apply(key)
+         }
+         catch(Exception ex) {
+            return 'no item (' + ex.getClass().getSimpleName() + ')'
+         }
+
+         return idsOrError(sandbox(vt), 'TP')
+      }
+   }
+
+   /**
+    * Run one group of mv_#db on the viewsheet vt.asset_id, without and then with its MVs.
+    * @param keys the keys (items, ranges, components) of the open viewsheet; the keys of both runs are used
+    * @param result the result of one key, called right after the viewsheet is opened again
+    * @param expected the expected result of a key, or null
+    * @param components the components (key -> assembly) whose MV use is written to the summary: a ranked chart
+    * does not use the MV (VSMVAnalyzer), so only TP must read one
+    */
+   private static void withAndWithoutMV(ViewsheetTest vt, String db, String group, List<String> lines,
+                                        List<String> problems, Closure<List<String>> keys, Closure<String> result,
+                                        Closure<String> expected, Map<String, String> components = [:])
+   {
+      Closure<Map<String, String>> run = {
+         Map<String, String> out = new LinkedHashMap<>()
+         open(vt)
+         ViewsheetSandbox box = sandbox(vt)
+         out['rows'] = rows(box.getVSTableLens('TP', false))
+
+         keys(box).each { String key ->
+            open(vt)
+
+            try {
+               out[key] = result(key)
+            }
+            catch(Exception ex) {
+               out[key] = error(ex)
+            }
+         }
+
+         return out
+      }
+
+      Map<String, String> noMV = run()
+      MaterializedViewResource mv = new MaterializedViewResource(vt.asset_id)
+
+      try {
+         mv.createMV(false)
+         open(vt)
+         ViewsheetSandbox box = sandbox(vt)
+
+         if(!readsMV(box, 'TP')) {
+            problems << group + '_' + db + ': TP does not read an MV (' + mv.getViews() + ')'
+         }
+
+         List<String> notMV = components.findAll { key, name -> !readsMV(box, name) }.keySet() as List<String>
+         Map<String, String> withMV = run()
+         lines << group + ' keys without MV: ' + noMV.keySet().findAll { it != 'rows' }.join(', ')
+         lines << group + ' keys with MV: ' + withMV.keySet().findAll { it != 'rows' }.join(', ')
+
+         if(!components.isEmpty()) {
+            lines << group + ' components not reading the MV: ' + (notMV ? notMV.join(', ') : 'none')
+         }
+
+         ((noMV.keySet() as List<String>) + (withMV.keySet() as List<String>)).unique().each { String key ->
+            String a = noMV[key] ?: 'no item'
+            String b = withMV[key] ?: 'no item'
+            String exp = key == 'rows' ? null : expected(key)
+            lines << judge(String.format('%-22s %-36s', group, key), 'mv:' + group + ' ' + key + '_' + db, a, b,
+                           exp, problems, 'without MV', 'with MV')
+         }
+      }
+      finally {
+         mv.removeMV()
+      }
+   }
+
+   /**
+    * The EP values of the epoch group of mv_#db (products 1-7, NULL for the others), in ms since 1970-01-01 00:00
+    * UTC, at the edges of the MV's timestamp column (whole seconds in an unsigned int, 0 is its NULL): the epoch,
+    * the epoch + 0.5 s, one second before it, a day in 1950 (noon, JVM time zone), 2^31 s, 2^32 s and 2^32 + 1 s.
+    */
+   static final List<Long> EPOCH_TS = [0L, 500L, -1000L,
+                                       new SimpleDateFormat('yyyy-MM-dd HH:mm:ss').parse('1950-06-15 12:00:00').time,
+                                       2147483648000L, 4294967296000L, 4294967297000L]
+
+   /**
+    * The ED values of the epoch group (products 1-3): days in the JVM time zone around the epoch and before it, at
+    * the edge of the MV's date column (half hours since the epoch in an unsigned int).
+    */
+   static final List<String> EPOCH_DT = ['1970-01-01', '1969-12-31', '1950-06-15']
+
+   /**
+    * The EQ values of the epoch group (products 1-4): EPOCH_TS without a value before the epoch, which makes the MV
+    * keep the column as doubles (DefaultTableBlock.addMeasure), so the unsigned int of whole seconds is used: 2^32 s,
+    * 2^32 + 1 s, 2^31 s and the epoch.
+    */
+   static final List<Long> EPOCH_TS2 = [4294967296000L, 4294967297000L, 2147483648000L, 0L]
+
+   /**
+    * The epoch group of mv_#db: viewsheet vsMVEpoch_&lt;db&gt; on tsEq of DB/pairDates1_&lt;db&gt; with two SQL expression
+    * columns added before P and B are copied, EP and EQ (TIMESTAMP, EPOCH_TS, EPOCH_TS2) and ED (DATE, EPOCH_DT),
+    * written as literals
+    * of the JVM time zone in the database's syntax (ws_pair_gen.py ts_lit / dt_lit), so the expected values do not
+    * depend on the machine. Keys: the values of EP, ED and EQ, Count, Sum, Average of PRODUCT_ID by the year of
+    * each (charts), and a range slider on the years of EP from 1950 to 1970.
+    */
+   private static void epochGroup(ViewsheetTest vt, String db, List<String> lines, List<String> problems) {
+      String name = 'vsMVEpoch_' + db
+      vt.asset_id = '1^128^__NULL__^' + name
+      SimpleDateFormat tsFormat = new SimpleDateFormat('yyyy-MM-dd HH:mm:ss.SSS')
+      String id = null
+      build(vt, 'pairDates1_' + db, 'tsEq_' + db, name, null, { TableAssembly table ->
+         ColumnSelection cols = table.getColumnSelection(false)
+         String ts = ((ExpressionRef) ((ColumnRef) cols.getAttribute(1)).getDataRef()).getExpression()
+         // the PRODUCT_ID column as the expressions of the pair tables write it
+         String pid = (ts =~ /(?i)CASE WHEN (.+?) = 1 THEN/)[0][1]
+         [['EP', XSchema.TIME_INSTANT, EPOCH_TS.collect { tsLiteral(db, tsFormat.format(new Date(it))) }],
+          ['EQ', XSchema.TIME_INSTANT, EPOCH_TS2.collect { tsLiteral(db, tsFormat.format(new Date(it))) }],
+          ['ED', XSchema.DATE, EPOCH_DT.collect { dtLiteral(db, it) }]].each { List col ->
+            ExpressionRef ref = new ExpressionRef(null, (String) col[0])
+            List<String> lits = col[2]
+            ref.setExpression('CASE ' + (0..<lits.size()).collect { "WHEN ${pid} = ${it + 1} THEN ${lits[it]}" }
+               .join(' ') + ' END')
+            ColumnRef column = new ColumnRef(ref)
+            column.setDataType((String) col[1])
+            cols.addAttribute(column)
+         }
+         table.setColumnSelection(cols, false)
+      }, null) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         id = cols.getAttribute(0).getName()
+         DataRef ep = cols.getAttributes().find { it.getAttribute() == 'EP' }
+         DataRef ed = cols.getAttributes().find { it.getAttribute() == 'ED' }
+         DataRef eq = cols.getAttributes().find { it.getAttribute() == 'EQ' }
+         addChart(vs, 'C0' + t, t, ep, id, [null, XConstants.YEAR_DATE_GROUP, null])
+         addChart(vs, 'C1' + t, t, ed, id, [null, XConstants.YEAR_DATE_GROUP, null])
+         addChart(vs, 'C2' + t, t, eq, id, [null, XConstants.YEAR_DATE_GROUP, null])
+         TimeSliderVSAssembly slider = new TimeSliderVSAssembly(vs, 'RS' + t)
+         slider.setTableName(t)
+         SingleTimeInfo info = new SingleTimeInfo()
+         info.setDataRef(ep)
+         info.setRangeTypeValue(TimeInfo.YEAR)
+         slider.setTimeInfo(info)
+         slider.setUpperInclusiveValue(true)
+         vs.addAssembly(slider)
+      }
+
+      // expected values, in the JVM time zone
+      Map<Integer, Date> epDates = (1..EPOCH_TS.size()).collectEntries { [(it): new Date(EPOCH_TS[it - 1])] }
+      Map<Integer, Date> edDates = (1..EPOCH_DT.size()).collectEntries {
+         [(it): new SimpleDateFormat('yyyy-MM-dd').parse(EPOCH_DT[it - 1])]
+      }
+      Map<Integer, Date> eqDates = (1..EPOCH_TS2.size()).collectEntries { [(it): new Date(EPOCH_TS2[it - 1])] }
+      String epValues = epDates.collect { k, d -> k + '|' + new java.sql.Timestamp(d.time) }.join(', ')
+      String eqValues = eqDates.collect { k, d -> k + '|' + new java.sql.Timestamp(d.time) }.join(', ')
+      // Oracle returns a DATE as a timestamp
+      String edValues = edDates.collect { k, d ->
+         k + '|' + (db == 'Oracle' ? new java.sql.Timestamp(d.time).toString() : new java.sql.Date(d.time).toString())
+      }.join(', ')
+      Closure<Integer> year = { Date d -> Calendar cal = Calendar.getInstance(); cal.setTime(d); cal.get(Calendar.YEAR) }
+      List<Integer> sliderIds = epDates.findAll { k, d -> year(d) >= 1950 && year(d) <= 1970 }.keySet().sort()
+      String slider = 'ep years 1950..1970'
+      Map<String, String> expected = ['ep values': epValues, 'ed values': edValues, 'eq values': eqValues,
+                                      'ep by year': yearRows(epDates, 25), 'ed by year': yearRows(edDates, 25),
+                                      'eq by year': yearRows(eqDates, 25), (slider): idList(sliderIds)]
+      Map<String, String> charts = ['ep by year': 'C0P', 'ed by year': 'C1P', 'eq by year': 'C2P']
+
+      withAndWithoutMV(vt, db, 'epoch', lines, problems,
+                       { ViewsheetSandbox box -> expected.keySet() as List<String> },
+                       { String key ->
+                          if(key == slider) {
+                             String err = slide(vt, sandbox(vt), 'RSP', '1950', '1970', false)
+                             return err ?: idsOrError(sandbox(vt), 'TP')
+                          }
+                          else if(charts[key]) {
+                             return chartRows((DataSet) sandbox(vt).getData(charts[key]))
+                          }
+
+                          String col = key.substring(0, 2).toUpperCase()
+                          return columnValues(sandbox(vt).getVSTableLens('TP', false), col,
+                                              [EP: EPOCH_TS, ED: EPOCH_DT, EQ: EPOCH_TS2][col].size())
+                       },
+                       { String key -> expected[key] },
+                       charts)
+   }
+
+   /**
+    * the values of column name of the products 1..count of a table: "1|value, 2|value, ..."
+    */
+   private static String columnValues(TableLens lens, String name, int count) {
+      int col = (0..<lens.getColCount()).find { lens.getObject(0, it) == name }
+      Map<Integer, Object> values = new TreeMap<>()
+
+      for(int r = lens.getHeaderRowCount(); lens.moreRows(r); r++) {
+         int id = ((Number) lens.getObject(r, 0)).intValue()
+
+         if(id <= count) {
+            values[id] = lens.getObject(r, col)
+         }
+      }
+
+      return values.collect { k, v -> k + '|' + v }.join(', ')
+   }
+
+   /**
+    * the expected rows of a chart of Count, Sum, Average of PRODUCT_ID by year (as chartRows writes them) for the
+    * products 1..total whose dates are given (the others are the NULL group)
+    */
+   private static String yearRows(Map<Integer, Date> dates, int total) {
+      Map<String, List<Integer>> groups = new TreeMap<>()
+      SimpleDateFormat format = new SimpleDateFormat('yyyy-MM-dd HH:mm')
+
+      (1..total).each { int id ->
+         Date d = dates[id]
+         String key = 'null'
+
+         if(d != null) {
+            Calendar cal = Calendar.getInstance()
+            cal.setTime(d)
+            cal.set(cal.get(Calendar.YEAR), Calendar.JANUARY, 1, 0, 0, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            key = format.format(cal.getTime())
+         }
+
+         groups.computeIfAbsent(key) { [] } << id
+      }
+
+      return groups.collect { k, ids ->
+         int sum = (int) ids.sum()
+         k + '|' + ids.size() + '|' + sum + '|' +
+            number(new BigDecimal(sum).divide(new BigDecimal(ids.size()), 3, RoundingMode.HALF_UP))
+      }.sort().join(', ')
+   }
+
+   /**
+    * a timestamp literal (yyyy-MM-dd HH:mm:ss.SSS) in the syntax of the database, as ws_pair_gen.py ts_lit
+    */
+   private static String tsLiteral(String db, String v) {
+      return String.format([Oracle: "TIMESTAMP '%s'", MySQL: "CAST('%s' AS DATETIME(3))", Derby: "TIMESTAMP('%s')",
+                            PostgreSQL: "CAST('%s' AS TIMESTAMP)", SQLServer: "CAST('%s' AS DATETIME)",
+                            DB2: "TIMESTAMP('%s')", Informix: 'DATETIME(%s) YEAR TO FRACTION(3)'][db], v)
+   }
+
+   /**
+    * a date literal (yyyy-MM-dd) in the syntax of the database, as ws_pair_gen.py dt_lit
+    */
+   private static String dtLiteral(String db, String day) {
+      if(db == 'Oracle') {
+         return "TO_DATE('${day} 00:00:00', 'YYYY-MM-DD HH24:MI:SS')"
+      }
+
+      if(db == 'Informix') {
+         List<String> p = day.split('-') as List<String>
+         return "MDY(${p[1] as int}, ${p[2] as int}, ${p[0] as int})"
+      }
+
+      return (db in ['Derby', 'DB2'] ? "DATE('%s')" : "CAST('%s' AS DATE)").replace('%s', day)
+   }
+
+   /**
+    * Whether the data of an assembly comes from an MV: the MV information of its table (a table, crosstab) or of
+    * the table of its data set (a chart), looked up through the filters on top of it.
+    */
+   private static boolean readsMV(ViewsheetSandbox box, String name) {
+      Object data = box.getViewsheet().getAssembly(name) instanceof ChartVSAssembly ? box.getData(name) :
+         box.getVSTableLens(name, false)
+      def lens = data instanceof VSDataSet ? ((VSDataSet) data).getTable() : data
+      int depth = 0
+
+      while(lens instanceof TableLens && depth++ < 100) {
+         List infos = MVQuery.getMVInfos((TableLens) lens)
+
+         if(infos != null && !infos.isEmpty()) {
+            return true
+         }
+
+         lens = lens instanceof TableFilter ? ((TableFilter) lens).getTable() : null
+      }
+
+      return false
+   }
+
+   /**
     * a number item as a number without trailing zeros (2.5000 as 2.5), null for the NULL item
     */
    private static String numberItem(SelectionValue item) {
@@ -2090,6 +2567,53 @@ class VSSelPair_Spec extends Specification {
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
+      List<String> idv = buildNullMeasures(vt, db, name)
+      open(vt)
+      ViewsheetSandbox box = sandbox(vt)
+
+      NULL_COMPONENTS.eachWithIndex { e, i ->
+         List spec = e.value
+         boolean chart = spec[0] == 'chart'
+         List<String> got = ['P', 'M'].collect { t ->
+            try {
+               return nullItems(box, 'N' + i + t, chart, idv[0], idv[1])
+            }
+            catch(Exception ex) {
+               return error(ex)
+            }
+         }
+         String path = chart ? chartPath(box, 'N' + i + 'P') : crosstabPath(box, 'N' + i + 'P')
+         String mPath = chart ? chartPath(box, 'N' + i + 'M') : crosstabPath(box, 'N' + i + 'M')
+
+         if(mPath != 'memory') {
+            problems << e.key + ': M is not computed in memory (' + mPath + ')'
+         }
+
+         lines << judge(String.format('%-38s %-6s', e.key, path), 'nullm:' + e.key + '_' + db, got[0], got[1],
+                        nullExpected(spec), problems)
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['nullm:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Build the viewsheet name (vt.asset_id is set to it) of nullMeasures: the NULL_COMPONENTS as N&lt;i&gt;P and
+    * N&lt;i&gt;M on decEq with the dimension GRP.
+    * @return the names of the id and value columns
+    */
+   private static List<String> buildNullMeasures(ViewsheetTest vt, String db, String name) {
+      vt.asset_id = '1^128^__NULL__^' + name
       String id = null
       String v = null
       build(vt, 'pairNumbers1_' + db, 'decEq_' + db, name, (1..25).toList() - 5, { TableAssembly table ->
@@ -2144,48 +2668,25 @@ class VSSelPair_Spec extends Specification {
          }
       }
 
-      open(vt)
-      ViewsheetSandbox box = sandbox(vt)
+      return [id, v]
+   }
 
-      NULL_COMPONENTS.eachWithIndex { e, i ->
-         List spec = e.value
-         boolean chart = spec[0] == 'chart'
-         List<String> got = ['P', 'M'].collect { t ->
-            try {
-               return chart ? measureItems((DataSet) box.getData('N' + i + t), id, v) :
-                  measureItems(box.getVSTableLens('N' + i + t, false), id, v)
-            }
-            catch(Exception ex) {
-               return error(ex)
-            }
-         }
-         // the expected items of the measures shown, with the grand total row for a crosstab with totals
-         List<String> measures = spec[1].collect { m -> (m[1].replace(' ', '') + '(' + m[0] + ')').toLowerCase() }
-         String expected = NULL_EXPECTED.findAll { g, map -> g != 'grand total' || spec[2] }
-            .collectMany { g, map -> measures.collect { g + ' ' + it + '=' + map[it] } }.sort().join(', ')
-         String path = chart ? chartPath(box, 'N' + i + 'P') : crosstabPath(box, 'N' + i + 'P')
-         String mPath = chart ? chartPath(box, 'N' + i + 'M') : crosstabPath(box, 'N' + i + 'M')
+   /**
+    * the measure items of a nullMeasures component (measureItems of its data set or table)
+    */
+   private static String nullItems(ViewsheetSandbox box, String name, boolean chart, String id, String v) {
+      return chart ? measureItems((DataSet) box.getData(name), id, v) :
+         measureItems(box.getVSTableLens(name, false), id, v)
+   }
 
-         if(mPath != 'memory') {
-            problems << e.key + ': M is not computed in memory (' + mPath + ')'
-         }
-
-         lines << judge(String.format('%-38s %-6s', e.key, path), 'nullm:' + e.key + '_' + db, got[0], got[1],
-                        expected, problems)
-      }
-
-      File summary = vt.createExportFileByCase('summary', null, '.txt')
-      summary.text = lines.join('\n') + '\n'
-      println lines.join('\n')
-      unjudged(db, ['nullm:'], problems)
-      problems.each { println 'PROBLEM ' + it }
-
-      expect:
-      vt.compareData(null)
-      problems.isEmpty()
-
-      where:
-      db << WSPair_Spec.runDbs()
+   /**
+    * the expected items of a nullMeasures component: its measures by group, with the grand total row for a
+    * crosstab with totals
+    */
+   private static String nullExpected(List spec) {
+      List<String> measures = spec[1].collect { m -> (m[1].replace(' ', '') + '(' + m[0] + ')').toLowerCase() }
+      return NULL_EXPECTED.findAll { g, map -> g != 'grand total' || spec[2] }
+         .collectMany { g, map -> measures.collect { g + ' ' + it + '=' + map[it] } }.sort().join(', ')
    }
 
    /**
@@ -2728,7 +3229,7 @@ class VSSelPair_Spec extends Specification {
     * @return the summary line: head, the pushed rows, and what differs with the reason
     */
    private static String judge(String head, String id, String a, String b, String expected,
-                               List<String> problems)
+                               List<String> problems, String aName = 'pushed', String bName = 'in memory')
    {
       boolean offExpected = expected != null && (a != expected || b != expected)
       String reason = ALLOWED[id]
@@ -2736,7 +3237,7 @@ class VSSelPair_Spec extends Specification {
       String line = head + ' ' + a
 
       if(a != b) {
-         line += ' | memory ' + b
+         line += ' | ' + (bName == 'in memory' ? 'memory' : bName) + ' ' + b
       }
 
       if(offExpected) {
@@ -2747,7 +3248,8 @@ class VSSelPair_Spec extends Specification {
          line += ' | ' + (reason ?: 'NOT ALLOWED')
 
          if(reason == null) {
-            problems << id + ': pushed ' + a + ', in memory ' + b + (expected ? ', expected ' + expected : '')
+            problems << id + ': ' + aName + ' ' + a + ', ' + bName + ' ' + b +
+               (expected ? ', expected ' + expected : '')
          }
       }
       else if(reason != null) {
