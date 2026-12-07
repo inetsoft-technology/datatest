@@ -357,6 +357,13 @@ class VSSelPair_Spec extends Specification {
       xdetails("database rule: the database ignores trailing blanks, so 'abc ' is not a row of its own pushed " +
                '(SQL Server, DB2) or selects abc too (Derby)', ['Derby', 'SQLServer', 'DB2'], ["'abc '"])
 
+      // xtabMore: keys "xmore:<crosstab>_<db>"
+      put('database rule (#82382): grouped pushed, the members of G and H follow the collation: ABC (and on SQL ' +
+          "Server 'abc ') falls in G with abc where case is ignored (MySQL, SQL Server), 'abc ' in G where " +
+          'trailing blanks are ignored (DB2, SQL Server)', ['MySQL', 'SQLServer', 'DB2'], ['xmore:vs named group'])
+      put("#83278: SQL Server's week expression on a DATE column fails pushed; the crosstab gets no data",
+          ['SQLServer'], ['xmore:dt week by year'])
+
       // nullMeasures: keys "nullm:<component>_<db>"
       map['nullm:chart_Derby'] = 'database rule: Derby returns the average of a DECIMAL(12,4) with scale 4, ' +
          'truncated (1.2749 for 1.274975)'
@@ -2279,6 +2286,179 @@ class VSSelPair_Spec extends Specification {
    }
 
    /**
+    * More crosstabs (vsXtabMore): name -> [sheet, table, row dimension setup, column dimension setup (or null),
+    * measures as [column (id or v), formula], expected cells (or null: the two sides are compared)]. Count by a
+    * named group; date levels on rows and on columns, with totals; DECIMAL(12,4) values summed and averaged with a
+    * grand total (the cells exact, as stored: no rounding).
+    */
+   static final Map<String, List> XTAB_MORE = [
+      'vs named group': ['pairStrings1_', 'vsEq_', XTAB_DETAILS['vs named group'], null, [['id', 'Count']],
+         // the rows per point of BRUSH_CHARTS, sorted
+         "' abc' 1, 'G' 17, 'H' 2, 'O'Brien' 1, 'a%c' 1, 'a_c' 1, 'abc ' 1, 'null' 1, total 25"],
+      'ts quarter by year': ['pairDates1_', 'tsEq_', level(XConstants.QUARTER_DATE_GROUP),
+         level(XConstants.YEAR_DATE_GROUP), [['id', 'Count']], null],
+      'ts month of year by quarter of year': ['pairDates1_', 'tsEq_', level(XConstants.MONTH_OF_YEAR_DATE_GROUP),
+         level(XConstants.QUARTER_OF_YEAR_DATE_GROUP), [['id', 'Count']], null],
+      'ts day of week by year': ['pairDates1_', 'tsEq_', level(XConstants.DAY_OF_WEEK_DATE_GROUP),
+         level(XConstants.YEAR_DATE_GROUP), [['id', 'Count']], null],
+      'ts hour of day': ['pairDates1_', 'tsEq_', level(XConstants.HOUR_OF_DAY_DATE_GROUP), null,
+         [['id', 'Count']], null],
+      'dt week by year': ['pairDates1_', 'dtEq_', level(XConstants.WEEK_DATE_GROUP),
+         level(XConstants.YEAR_DATE_GROUP), [['id', 'Count']], null],
+      'dec sum, average': ['pairNumbers1_', 'decEq_', null, null, [['v', 'Sum'], ['v', 'Average'], ['v', 'Min'],
+         ['v', 'Max']], 'average(v)=1122344.3273, max(v)=12345678.9999, min(v)=-2.5, sum(v)=12345787.5998'],
+      'dec by value, sum': ['pairNumbers1_', 'decEq_', { VSDimensionRef d, String id -> }, null, [['v', 'Sum']],
+         null],
+   ]
+
+   /**
+    * a dimension setup at a date level
+    */
+   private static Closure level(int level) {
+      return { VSDimensionRef d, String id -> d.setDateLevelValue(level + '') }
+   }
+
+   def 'xtabMore_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsXtabMore_' + db, 'xtabMore_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      XTAB_MORE.eachWithIndex { e, n ->
+         List spec = e.value
+         String name = 'vsXtabMore' + n + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         String id = null
+         String v = null
+         build(vt, spec[0] + db, spec[1] + db, name, null, null) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            id = cols.getAttribute(0).getAttribute()
+            v = c.getAttribute()
+            CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, 'X' + t)
+            crosstab.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSCrosstabInfo info = crosstab.getVSCrosstabInfo()
+
+            if(spec[2] != null) {
+               VSDimensionRef rows = crosstabDim(c)
+               spec[2](rows, id)
+               info.setDesignRowHeaders([rows] as DataRef[])
+            }
+
+            if(spec[3] != null) {
+               VSDimensionRef columns = crosstabDim(c)
+               spec[3](columns, id)
+               info.setDesignColHeaders([columns] as DataRef[])
+            }
+
+            info.setDesignAggregates(spec[4].collect { List m ->
+               VSAggregateRef agg = new VSAggregateRef()
+               agg.setColumnValue(m[0] == 'id' ? id : v)
+               agg.setFormulaValue(m[1])
+               agg
+            } as DataRef[])
+            info.setRowTotalVisibleValue('true')
+            info.setColTotalVisibleValue('true')
+            vs.addAssembly(crosstab)
+         }
+
+         open(vt)
+         ViewsheetSandbox box = sandbox(vt)
+         List<String> got = ['P', 'M'].collect { t ->
+            try {
+               TableLens lens = (TableLens) box.getData('X' + t)
+
+               // no data when the query failed: the viewer's table lens gives the error
+               if(lens == null) {
+                  box.getVSTableLens('X' + t, false)
+                  return 'no data'
+               }
+
+               return e.key == 'vs named group' ? xtabPoints(lens) :
+                  e.key == 'dec sum, average' ? xtabMeasures(lens, id, v) : xtabExact(lens)
+            }
+            catch(Exception ex) {
+               return error(ex)
+            }
+         }
+
+         if(crosstabPath(box, 'XM') != 'memory') {
+            problems << e.key + ': M is not computed in memory (' + crosstabPath(box, 'XM') + ')'
+         }
+
+         lines << judge(String.format('crosstab %-36s %-6s', e.key, crosstabPath(box, 'XP')),
+                        'xmore:' + e.key + '_' + db, got[0], got[1], spec[5], problems)
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['xmore:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * the rows of a crosstab with one row header and one measure: "&lt;point&gt; &lt;value&gt;" sorted, the last row
+    * as total
+    */
+   private static String xtabPoints(TableLens lens) {
+      List<String> items = []
+      int last = lens.getRowCount() - 1
+
+      for(int r = lens.getHeaderRowCount(); r <= last; r++) {
+         items << (r == last ? 'total' : pointKey(lens.getObject(r, 0))) + ' ' + exact(lens.getObject(r, 1))
+      }
+
+      return items.sort().join(', ')
+   }
+
+   /**
+    * the cells of a crosstab without row headers: "&lt;measure&gt;=&lt;value&gt;" sorted, values rounded to the 4
+    * decimals of the DECIMAL(12,4) column
+    */
+   private static String xtabMeasures(TableLens lens, String id, String v) {
+      // the measures in columns: the header row, then the values
+      int r = lens.getHeaderRowCount()
+      return (0..<lens.getColCount()).collect { c ->
+         String m = String.valueOf(lens.getObject(r - 1, c)).replace(' ', '').replace('(' + id + ')', '(id)')
+            .replace('(' + v + ')', '(v)').toLowerCase()
+         Object o = lens.getObject(r, c)
+         m + '=' + (o instanceof Number ?
+            new BigDecimal(o.toString()).setScale(4, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() : o)
+      }.sort().join(', ')
+   }
+
+   /**
+    * the cells of a crosstab, rows joined by " / ", dates as yyyy-MM-dd HH:mm, numbers exact
+    */
+   private static String xtabExact(TableLens lens) {
+      List<String> rows = []
+
+      for(int r = 0; lens.moreRows(r); r++) {
+         rows << (0..<lens.getColCount()).collect { c ->
+            Object o = lens.getObject(r, c)
+            o instanceof Date ? new SimpleDateFormat('yyyy-MM-dd HH:mm').format((Date) o) : exact(o)
+         }.join('|')
+      }
+
+      return rows.join(' / ')
+   }
+
+   /**
+    * a number as stored (a BigDecimal or a double without trailing zeros), other values as text
+    */
+   private static String exact(Object o) {
+      return o instanceof Number ? new BigDecimal(o.toString()).stripTrailingZeros().toPlainString() :
+         String.valueOf(o)
+   }
+
+   /**
     * The expected chartPoints() after zooming to pts: the points pts of rows ("(n) ids" per point)
     */
    private static String kept(Map<String, String> rows, List<String> pts, String mode) {
@@ -3136,17 +3316,23 @@ class VSSelPair_Spec extends Specification {
     * SQL expression dimension GRP added to the table: A = products 1-4 (DEC 2.5, 2.5000, 0.1, -0.0001, no NULL),
     * B = 6-14 (0, 1, 2.4999, 2.5001, -2.5, 100 and three NULLs), C = 15-25 (all NULL). Expected by group (SQL
     * semantics: COUNT, AVG, MIN, MAX, SUM skip NULLs; an all-NULL group has COUNT 0 and NULL for the others), measure
-    * names in lower case without blanks, v the DEC column, id PRODUCT_ID; numbers rounded to 4 decimals.
+    * names in lower case without blanks, v the DEC column, id PRODUCT_ID; numbers rounded to 4 decimals. Median
+    * of an even count is the mean of the middle two; Mode of values that all occur once is the smallest
+    * (NthMostFrequentFormula); Variance and StandardDeviation are of the sample.
     */
    static final Map<String, Map<String, String>> NULL_EXPECTED = [
       a: ['count(id)': '4', 'count(v)': '4', 'distinctcount(v)': '3', 'sum(v)': '5.0999', 'average(v)': '1.275',
-          'min(v)': '-0.0001', 'max(v)': '2.5'],
+          'min(v)': '-0.0001', 'max(v)': '2.5', 'median(v)': '1.3', 'mode(v)': '2.5', 'variance(v)': '2.0026',
+          'stddeviation(v)': '1.4151'],
       b: ['count(id)': '9', 'count(v)': '6', 'distinctcount(v)': '6', 'sum(v)': '103.5', 'average(v)': '17.25',
-          'min(v)': '-2.5', 'max(v)': '100'],
+          'min(v)': '-2.5', 'max(v)': '100', 'median(v)': '1.75', 'mode(v)': '-2.5', 'variance(v)': '1646.875',
+          'stddeviation(v)': '40.5817'],
       c: ['count(id)': '11', 'count(v)': '0', 'distinctcount(v)': '0', 'sum(v)': 'null', 'average(v)': 'null',
-          'min(v)': 'null', 'max(v)': 'null'],
+          'min(v)': 'null', 'max(v)': 'null', 'median(v)': 'null', 'mode(v)': 'null', 'variance(v)': 'null',
+          'stddeviation(v)': 'null'],
       'grand total': ['count(id)': '24', 'count(v)': '10', 'distinctcount(v)': '9', 'sum(v)': '108.5999',
-                      'average(v)': '10.86', 'min(v)': '-2.5', 'max(v)': '100'],
+                      'average(v)': '10.86', 'min(v)': '-2.5', 'max(v)': '100', 'median(v)': '1.75',
+                      'mode(v)': '2.5', 'variance(v)': '983.6518', 'stddeviation(v)': '31.3632'],
    ]
 
    /**
@@ -3159,6 +3345,10 @@ class VSSelPair_Spec extends Specification {
          ['v', 'Sum'], ['v', 'Average'], ['v', 'Min'], ['v', 'Max']], true],
       'crosstab, combining formulas, totals': ['crosstab', [['v', 'Count'], ['v', 'Sum'], ['v', 'Min'],
          ['v', 'Max']], true],
+      'chart, other formulas': ['chart', [['v', 'Median'], ['v', 'Mode'], ['v', 'Variance'],
+         ['v', 'StandardDeviation']], false],
+      'crosstab, other formulas, totals': ['crosstab', [['v', 'Median'], ['v', 'Mode'], ['v', 'Variance'],
+         ['v', 'StandardDeviation']], true],
    ]
 
    def 'nullMeasures_#db' () {
@@ -3284,7 +3474,10 @@ class VSSelPair_Spec extends Specification {
     * crosstab with totals
     */
    private static String nullExpected(List spec) {
-      List<String> measures = spec[1].collect { m -> (m[1].replace(' ', '') + '(' + m[0] + ')').toLowerCase() }
+      List<String> measures = spec[1].collect { m ->
+         // the header of StandardDeviation is StdDeviation
+         (m[1].replace(' ', '').replace('Standard', 'Std') + '(' + m[0] + ')').toLowerCase()
+      }
       return NULL_EXPECTED.findAll { g, map -> g != 'grand total' || spec[2] }
          .collectMany { g, map -> measures.collect { g + ' ' + it + '=' + map[it] } }.sort().join(', ')
    }
@@ -3321,7 +3514,9 @@ class VSSelPair_Spec extends Specification {
    }
 
    private static String measureItem(String group, String measure, Object value, String id, String v) {
+      // a chart names StandardDeviation as it is, a crosstab as StdDeviation
       String m = measure.replace(' ', '').replace('(' + id + ')', '(id)').replace('(' + v + ')', '(v)').toLowerCase()
+         .replace('standarddeviation', 'stddeviation')
       String cell = value instanceof Number ?
          new BigDecimal(value.toString()).setScale(4, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() :
          String.valueOf(value)

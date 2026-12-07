@@ -146,13 +146,15 @@ chart:int keys with MV: int all
 chart:int components not reading the MV: none
 chart:int              rows                                 (5) 11|99, 4|7, 5|100, 6|2147483647, 8|7
 chart:int              int all                              5|2147483860|429496772
-nullm keys without MV: chart, crosstab, all formulas, totals, crosstab, combining formulas, totals
-nullm keys with MV: chart, crosstab, all formulas, totals, crosstab, combining formulas, totals
+nullm keys without MV: chart, crosstab, all formulas, totals, crosstab, combining formulas, totals, chart, other formulas, crosstab, other formulas, totals
+nullm keys with MV: chart, crosstab, all formulas, totals, crosstab, combining formulas, totals, chart, other formulas, crosstab, other formulas, totals
 nullm components not reading the MV: none
 nullm                  rows                                 (24) 10|-2.5|B, 11|100|B, 12|null|B, 13|null|B, 14|null|B, 15|null|C, 16|null|C, 17|null|C, 18|null|C, 19|null|C, 1|2.5|A, 20|null|C, 21|null|C, 22|null|C, 23|null|C, 24|null|C, 25|null|C, 2|2.5|A, 3|0.1|A, 4|-0.0001|A, 6|0|B, 7|1|B, 8|2.4999|B, 9|2.5001|B
 nullm                  chart                                a average(v)=1.275, a count(id)=4, a count(v)=4, a distinctcount(v)=3, a max(v)=2.5, a min(v)=-0.0001, a sum(v)=5.0999, b average(v)=17.25, b count(id)=9, b count(v)=6, b distinctcount(v)=6, b max(v)=100, b min(v)=-2.5, b sum(v)=103.5, c average(v)=null, c count(id)=11, c count(v)=0, c distinctcount(v)=0, c max(v)=null, c min(v)=null, c sum(v)=null
 nullm                  crosstab, all formulas, totals       a average(v)=1.275, a count(id)=4, a count(v)=4, a distinctcount(v)=3, a max(v)=2.5, a min(v)=-0.0001, a sum(v)=5.0999, b average(v)=17.25, b count(id)=9, b count(v)=6, b distinctcount(v)=6, b max(v)=100, b min(v)=-2.5, b sum(v)=103.5, c average(v)=null, c count(id)=11, c count(v)=0, c distinctcount(v)=0, c max(v)=null, c min(v)=null, c sum(v)=null, grand total average(v)=10.86, grand total count(id)=24, grand total count(v)=10, grand total distinctcount(v)=9, grand total max(v)=100, grand total min(v)=-2.5, grand total sum(v)=108.5999
 nullm                  crosstab, combining formulas, totals a count(v)=4, a max(v)=2.5, a min(v)=-0.0001, a sum(v)=5.0999, b count(v)=6, b max(v)=100, b min(v)=-2.5, b sum(v)=103.5, c count(v)=0, c max(v)=null, c min(v)=null, c sum(v)=null, grand total count(v)=10, grand total max(v)=100, grand total min(v)=-2.5, grand total sum(v)=108.5999
+nullm                  chart, other formulas                a median(v)=1.3, a mode(v)=2.5, a stddeviation(v)=1.4151, a variance(v)=2.0026, b median(v)=1.75, b mode(v)=-2.5, b stddeviation(v)=40.5817, b variance(v)=1646.875, c median(v)=null, c mode(v)=null, c stddeviation(v)=null, c variance(v)=null
+nullm                  crosstab, other formulas, totals     a median(v)=1.3, a mode(v)=2.5, a stddeviation(v)=1.4151, a variance(v)=2.0026, b median(v)=1.75, b mode(v)=-2.5, b stddeviation(v)=40.5817, b variance(v)=1646.875, c median(v)=null, c mode(v)=null, c stddeviation(v)=null, c variance(v)=null, grand total median(v)=1.75, grand total mode(v)=2.5, grand total stddeviation(v)=31.3632, grand total variance(v)=983.6518
 epoch keys without MV: ep values, ed values, eq values, ep by year, ed by year, eq by year, ep years 1950..1970
 epoch keys with MV: ep values, ed values, eq values, ep by year, ed by year, eq by year, ep years 1950..1970
 epoch components not reading the MV: none
