@@ -317,7 +317,16 @@ class VSSelPair_Spec extends Specification {
       num('#83055 (fixed on PostgreSQL, not on DB2): the Float value on a REAL SQL expression column is bound as ' +
           'a Float, DB2 compares the REAL as a DOUBLE and 0.1 and the like do not match (bound as a string ' +
           'before #83026, it matched)', 'DB2', 'rl', ['-0.1', '0.1', '0.15', '0.3333333', '2.718'])
-      // (#83027, 2^53 and 2^53+1 shown as one item, is fixed in community 9200552005: its entries were removed)
+      // (#83027, 2^53 and 2^53+1 shown as one item, is fixed in community 9200552005 for the list: its entries
+      // were removed)
+      // the selection tree on the same columns: keys "numtree:<column> <item>_<db>"
+      put('#83055 (as the list): the Float value on a REAL SQL expression column is bound as a Float, DB2 compares ' +
+          'the REAL as a DOUBLE', ['DB2'], ['-0.1', '0.1', '0.15', '0.3333333', '2.718'].collect { 'numtree:rl ' + it })
+      String treeBig = '#83027 (feedback, selection tree): the tree has no 2^53+1 node, 2^53 selects products 1, 2 ' +
+         'only; product 3 cannot be selected'
+      put(treeBig + ' (pushed the node is there on Oracle, PostgreSQL)', ['Oracle', 'PostgreSQL'],
+          ['numtree:big 9007199254740993'])
+      put(treeBig, all - 'Oracle' - 'PostgreSQL', ['numtree:big 9007199254740993'])
 
       // exclude: keys "exclude:<chart> <point or p1 + p2>_<db>"
       put('#78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; ' +
@@ -2819,7 +2828,7 @@ class VSSelPair_Spec extends Specification {
          String name = 'vsSelNumbers' + col.capitalize() + '_' + db
          vt.asset_id = '1^128^__NULL__^' + name
          build(vt, spec[0] + db, spec[1] + db, name) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
-            addList(vs, 'SL' + t, t, c)
+            addListAndTree(vs, t, c)
          }
 
          // expected rows by value
@@ -2827,42 +2836,49 @@ class VSSelPair_Spec extends Specification {
          spec[2].eachWithIndex { v, i -> byValue.computeIfAbsent(number(v as String)) { [] } << i + 1 }
          byValue['null'] = (12..25).toList()
 
-         open(vt)
-         ViewsheetSandbox box = sandbox(vt)
-         Map<String, Map<String, SelectionValue>> items = ['P', 'M'].collectEntries { t ->
-            Map<String, SelectionValue> map = new LinkedHashMap<>()
-            items(box, 'SL' + t).values().each { map[numberItem(it)] = it }
-            [(t): map]
-         }
-         lines << col + ' items P: ' + items.P.keySet().join(', ')
-         lines << col + ' items M: ' + items.M.keySet().join(', ')
-
-         ((items.P.keySet() as List<String>) + (items.M.keySet() as List<String>)).unique().each { String key ->
+         // the selection list (keys "num:"), then a one-level selection tree on the same column ("numtree:")
+         ['SL', 'ST'].each { String sel ->
+            String kind = sel == 'SL' ? '' : 'tree '
             open(vt)
-            ['P', 'M'].each { t ->
-               if(items[t][key]) {
-                  select(vt, 'SL' + t, items[t][key])
+            ViewsheetSandbox box = sandbox(vt)
+            Map<String, Map<String, SelectionValue>> items = ['P', 'M'].collectEntries { t ->
+               Map<String, SelectionValue> map = new LinkedHashMap<>()
+               items(box, sel + t).values().each { map[numberItem(it)] = it }
+               [(t): map]
+            }
+            lines << kind + col + ' items P: ' + items.P.keySet().join(', ')
+            lines << kind + col + ' items M: ' + items.M.keySet().join(', ')
+
+            // every value of the data is judged, also when neither side shows its item
+            List<String> keys = (items.P.keySet() as List<String>) + (items.M.keySet() as List<String>) +
+               (byValue.keySet() as List<String>)
+            keys.unique().each { String key ->
+               open(vt)
+               ['P', 'M'].each { t ->
+                  if(items[t][key]) {
+                     select(vt, sel + t, items[t][key])
+                  }
                }
+
+               box = sandbox(vt)
+               String a = items.P[key] ? idsOrError(box, 'TP') : 'no item'
+               String b = items.M[key] ? idsOrError(box, 'TM') : 'no item'
+
+               if(items.M[key] && plan(box, 'M') != 'memory') {
+                  problems << kind + col + ' ' + key + ': M is not computed in memory (' + plan(box, 'M') + ')'
+               }
+
+               lines << judge(String.format('%-9s %-22s %-6s', kind + col, key, items.P[key] ? plan(box, 'P') : ''),
+                              (sel == 'SL' ? 'num:' : 'numtree:') + col + ' ' + key + '_' + db, a, b,
+                              byValue[key] ? idList(byValue[key]) : null, problems)
             }
-
-            box = sandbox(vt)
-            String a = items.P[key] ? idsOrError(box, 'TP') : 'no item'
-            String b = items.M[key] ? idsOrError(box, 'TM') : 'no item'
-
-            if(items.M[key] && plan(box, 'M') != 'memory') {
-               problems << col + ' ' + key + ': M is not computed in memory (' + plan(box, 'M') + ')'
-            }
-
-            lines << judge(String.format('%-4s %-22s %-6s', col, key, items.P[key] ? plan(box, 'P') : ''),
-                           'num:' + col + ' ' + key + '_' + db, a, b, byValue[key] ? idList(byValue[key]) : null,
-                           problems)
          }
       }
 
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
-      unjudged(db, ['num:'], problems)
+      unjudged(db, ['num:', 'numtree:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
