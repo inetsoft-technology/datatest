@@ -13,6 +13,7 @@ import inetsoft.report.composition.execution.AssetQuerySandbox
 import inetsoft.report.composition.execution.ChartVSAQuery
 import inetsoft.report.composition.execution.CrosstabVSAQuery
 import inetsoft.report.composition.execution.CubeVSAQuery
+import inetsoft.report.composition.execution.DataMap
 import inetsoft.report.composition.execution.ViewsheetSandbox
 import inetsoft.report.composition.graph.VSDataSet
 import inetsoft.test.ConfigurationContextInitializer
@@ -76,6 +77,7 @@ import inetsoft.uql.viewsheet.TextInputVSAssembly
 import inetsoft.uql.viewsheet.TimeInfo
 import inetsoft.uql.viewsheet.TimeSliderVSAssembly
 import inetsoft.uql.viewsheet.VSAggregateRef
+import inetsoft.uql.viewsheet.VSAssembly
 import inetsoft.uql.viewsheet.VSCrosstabInfo
 import inetsoft.uql.viewsheet.VSDimensionRef
 import inetsoft.uql.viewsheet.Viewsheet
@@ -93,6 +95,7 @@ import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.VSUtil
 import inetsoft.util.Tool
 import inetsoft.web.json.ThirdPartySupportModule
+import inetsoft.web.viewsheet.controller.table.BaseTableShowDetailsService
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent
 import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent
@@ -331,6 +334,28 @@ class VSSelPair_Spec extends Specification {
       // and checks nothing there until #83180 is fixed
       put(excludeGroup + "; #83180: on Oracle the negated member = '' is never true pushed, so only the NULL " +
           'rows are left', ['Oracle'], ["exclude:vs named group 'G'", "exclude:vs named group 'G' + 'H'"])
+
+      // zoom: keys "zoom:<chart> <point or p1 + p2>_<db>"; the case and trailing-blank rules of exclude
+      String trailZoom = "the database ignores trailing blanks (database rule), so 'abc ' is not a point of its own " +
+         'pushed (SQL Server, DB2) or is counted with abc (Derby)'
+      put('#78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; ' +
+          'pushed on MySQL, SQL Server), so zooming to abc keeps ABC too and there is no ABC point', all,
+          ["zoom:vs 'abc'", "zoom:vs 'ABC'"])
+      put(trailZoom, ['Derby', 'SQLServer', 'DB2'], ["zoom:vs 'abc '", "zoom:vs named group 'abc '",
+                                                     "zoom:vs named group 'G' + 'H'"])
+      put(caseRule, all, ["zoom:vs named group 'G'", "zoom:vs named group 'H'"])
+
+      // xtabDetails: keys "xdetails:<crosstab> <point> <header|count>_<db>"; the rules of brush vs named group
+      def xdetails = { String reason, List<String> dbs, List<String> points ->
+         put(reason, dbs, points.collectMany { pt ->
+            ['header', 'count'].collect { 'xdetails:vs named group ' + pt + ' ' + it }
+         })
+      }
+      xdetails(caseRule, ['Oracle', 'MySQL', 'PostgreSQL', 'Informix'], ["'G'"])
+      xdetails(caseRule + '; ' + trailing, ['Derby', 'SQLServer', 'DB2'], ["'G'"])
+      xdetails(caseRule, all, ["'H'"])
+      xdetails("database rule: the database ignores trailing blanks, so 'abc ' is not a row of its own pushed " +
+               '(SQL Server, DB2) or selects abc too (Derby)', ['Derby', 'SQLServer', 'DB2'], ["'abc '"])
 
       // nullMeasures: keys "nullm:<component>_<db>"
       map['nullm:chart_Derby'] = 'database rule: Derby returns the average of a DECIMAL(12,4) with scale 4, ' +
@@ -2004,6 +2029,260 @@ class VSSelPair_Spec extends Specification {
 
       where:
       db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Expected chartPoints() after zooming that do not follow from the rows per point: chart -> point or
+    * "p1 + p2" -> value. Zooming to Others keeps its months, which the top 3 chart then ranks again.
+    */
+   static final Map<String, Map<String, String>> ZOOM_EXPECTED = [
+      'ts month top 3 others': [
+         "'Others'": '(3) 1999-12-01 00:00=1, 2019-12-01 00:00=1, 2021-01-01 00:00=1',
+         // NULL 14 and the three months of 1: two of them (ties keep the first) and Others for the third
+         "null + 'Others'": "(17) 'Others'=1, 1999-12-01 00:00=1, 2019-12-01 00:00=1, null=14",
+      ],
+   ]
+
+   /**
+    * Zoomed charts (vsZoom): the charts of EXCLUDE_CHARTS; each point is zoomed (VSChartZoomService, exclude =
+    * false: the condition of the point is added to the chart's own query, not negated), then the pair of
+    * EXCLUDE_CHARTS selected together. Expected: the chart with only the rows of the zoomed points.
+    */
+   def 'zoom_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsZoom_' + db, 'zoom_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      EXCLUDE_CHARTS.eachWithIndex { e, n ->
+         String chart = e.key
+         List spec = e.value
+         Map<String, String> rows = spec[3]
+         String mode = spec[4]
+
+         // Oracle stores '' as NULL: product 6 is in the NULL point
+         if(db == 'Oracle' && rows.containsKey("''")) {
+            rows = rows.findAll { it.key != "''" } + ['null': '(15) 6, 12-25']
+         }
+
+         String name = 'vsZoom' + n + BRUSH_SHEETS[spec[0]] + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name, null, null) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            String id = cols.getAttribute(0).getName()
+            ChartVSAssembly assembly = new ChartVSAssembly(vs, 'C' + t)
+            assembly.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSChartDimensionRef dim = new VSChartDimensionRef((DataRef) c.clone())
+            dim.setGroupColumnValue(c.getName())
+            spec[2](dim, id)
+            assembly.getVSChartInfo().addXField(dim)
+            VSChartAggregateRef agg = new VSChartAggregateRef()
+            agg.setColumnValue(id)
+            agg.setFormulaValue('Count')
+            assembly.getVSChartInfo().addYField(agg)
+            vs.addAssembly(assembly)
+         }
+
+         open(vt)
+         String measure = ((ChartVSAssembly) sandbox(vt).getViewsheet().getAssembly('CP')).getVSChartInfo()
+            .getYField(0).getFullName()
+         List<List<String>> zooms = rows.keySet().collect { [it] } + [spec[5]]
+
+         zooms.each { List<String> pts ->
+            String label = pts.join(' + ')
+            open(vt)
+            List<String> result = ['P', 'M'].collect { t ->
+               try {
+                  DataSet data = (DataSet) sandbox(vt).getData('C' + t)
+                  List<Integer> idx = pts.collect { pt ->
+                     (0..<data.getRowCount()).find { pointKey(data.getData(0, it)) == pt }
+                  }
+
+                  if(idx.contains(null)) {
+                     return 'no point ' + pts[idx.indexOf(null)]
+                  }
+
+                  VSChartZoomEvent event = new VSChartZoomEvent()
+                  event.setChartName('C' + t)
+                  event.setRangeSelection(false)
+                  event.setExclude(false)
+                  event.setSelected(idx.collect { measure + '^INDEX:' + it }.join('``'))
+                  vt.viewsheetResource.zoomOnChart(event, vt.principal)
+                  return chartPoints(sandbox(vt), 'C' + t, mode)
+               }
+               catch(Exception ex) {
+                  return error(ex)
+               }
+            }
+            ViewsheetSandbox box = sandbox(vt)
+
+            if(chartPath(box, 'CM') != 'memory') {
+               problems << chart + ' ' + label + ': the chart M is not computed in memory'
+            }
+
+            String expected = ZOOM_EXPECTED[chart]?.get(label) ?: kept(rows, pts, mode)
+            lines << judge(String.format('zoom %-22s %-34s %-7s', chart, label, chartPath(box, 'CP')),
+                           'zoom:' + chart + ' ' + label + '_' + db, result[0], result[1], expected, problems)
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['zoom:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Crosstabs whose cells are shown in detail (vsXtabDetails): chart of BRUSH_CHARTS (data and expected rows per
+    * point) -> setup of the row dimension. Count(PRODUCT_ID) by the dimension, with a grand total.
+    */
+   static final Map<String, Closure> XTAB_DETAILS = [
+      'ts month': { VSDimensionRef d, String id -> d.setDateLevelValue(XConstants.MONTH_DATE_GROUP + '') },
+      'ts month top 3 others': { VSDimensionRef d, String id ->
+         d.setDateLevelValue(XConstants.MONTH_DATE_GROUP + '')
+         d.setRankingOptionValue(XCondition.TOP_N + '')
+         d.setRankingNValue('3')
+         d.setRankingColValue('Count(' + id + ')')
+         d.setGroupOthersValue('true') },
+      'dec': { VSDimensionRef d, String id -> },
+      'vs named group': { VSDimensionRef d, String id ->
+         SNamedGroupInfo info = new SNamedGroupInfo()
+         info.setDataRef(d.getDataRef())
+         info.setGroupValue('G', ['abc', ''])
+         info.setGroupValue('H', ['ABC', 'abd'])
+         d.setNamedGroupInfo(info)
+         d.setGroupType(String.valueOf(NamedRangeRef.DATA_GROUP)) },
+   ]
+
+   /**
+    * Show Details of crosstab cells (BaseTableShowDetailsService: createCrosstabConditions builds the condition
+    * of the selected cell, the crosstab's detail query runs without its aggregates, AbstractCrosstabVSAQuery).
+    * Each row's header cell and count cell, and the grand total, on both sides. Expected: the rows of the point
+    * (BRUSH_CHARTS), all rows for the total.
+    */
+   def 'xtabDetails_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsXtabDetails_' + db, 'xtabDetails_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+      Method conditions = BaseTableShowDetailsService.getDeclaredMethod('createCrosstabConditions',
+         CrosstabVSAssembly, ViewsheetSandbox, String, Map, boolean)
+      conditions.setAccessible(true)
+
+      XTAB_DETAILS.eachWithIndex { e, n ->
+         String chart = e.key
+         List spec = BRUSH_CHARTS[chart]
+         String name = 'vsXtabDetails' + n + BRUSH_SHEETS[spec[0]] + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name, null, null) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            String id = cols.getAttribute(0).getAttribute()
+            CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, 'X' + t)
+            crosstab.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSDimensionRef dim = crosstabDim(c)
+            e.value(dim, id)
+            crosstab.getVSCrosstabInfo().setDesignRowHeaders([dim] as DataRef[])
+            VSAggregateRef agg = new VSAggregateRef()
+            agg.setColumnValue(id)
+            agg.setFormulaValue('Count')
+            crosstab.getVSCrosstabInfo().setDesignAggregates([agg] as DataRef[])
+            crosstab.getVSCrosstabInfo().setRowTotalVisibleValue('true')
+            crosstab.getVSCrosstabInfo().setColTotalVisibleValue('true')
+            vs.addAssembly(crosstab)
+         }
+
+         open(vt)
+         // the rows of each crosstab by point: header row 0, the grand total last
+         Map<String, Map<String, Integer>> rowsOf = ['P', 'M'].collectEntries { t ->
+            // the data without formats: the points as BRUSH_CHARTS names them
+            TableLens lens = (TableLens) sandbox(vt).getData('X' + t)
+            Map<String, Integer> map = new LinkedHashMap<>()
+            int last = lens.getRowCount() - 1
+
+            for(int r = lens.getHeaderRowCount(); r <= last; r++) {
+               String key = r == last ? 'total' : pointKey(lens.getObject(r, 0))
+               // the crosstab holds the NULL group as '' (no '' values in the date and number columns)
+               map[key == "''" && !spec[3].containsKey(key) ? 'null' : key] = r
+            }
+
+            [(t): map]
+         }
+         Map<String, String> expected = spec[3] + ['total': '(25) 1-25']
+
+         (rowsOf.P.keySet() + rowsOf.M.keySet()).findAll { !expected.containsKey(it) }.each {
+            problems << chart + ': no expected rows for the crosstab row ' + it
+         }
+         lines << chart + ' rows P: ' + rowsOf.P.keySet().join(', ')
+         lines << chart + ' rows M: ' + rowsOf.M.keySet().join(', ')
+
+         (rowsOf.P.keySet() + rowsOf.M.keySet()).unique().each { String point ->
+            [0, 1].each { int col ->
+               // the header cell of the total row is a label, its count cell is the total
+               if(point == 'total' && col == 0) {
+                  return
+               }
+
+               open(vt)
+               List<String> got = ['P', 'M'].collect { t ->
+                  Integer row = rowsOf[t][point]
+
+                  if(row == null) {
+                     return 'no row'
+                  }
+
+                  try {
+                     ViewsheetSandbox box = sandbox(vt)
+                     CrosstabVSAssembly crosstab = (CrosstabVSAssembly) box.getViewsheet().getAssembly('X' + t)
+                     ConditionList conds = (ConditionList) conditions.invoke(null, crosstab, box, 'X' + t,
+                        [(row): [col] as int[]], true)
+
+                     if(conds == null || conds.getSize() == 0) {
+                        return 'no condition'
+                     }
+
+                     int hint = crosstab.setDetailConditionList(conds) | VSAssembly.DETAIL_INPUT_DATA_CHANGED
+                     box.processChange('X' + t, hint, new ChangedAssemblyList(false), DataMap.DETAIL | DataMap.BRUSH)
+                     return detailIds((TableLens) box.getData('X' + t, true, DataMap.DETAIL | DataMap.BRUSH))
+                  }
+                  catch(Exception ex) {
+                     return error(ex)
+                  }
+               }
+               String cell = col == 0 ? 'header' : 'count'
+               lines << judge(String.format('details %-22s %-18s %-6s', chart, point, cell),
+                              'xdetails:' + chart + ' ' + point + ' ' + cell + '_' + db, got[0], got[1],
+                              expected[point], problems)
+            }
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['xdetails:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * The expected chartPoints() after zooming to pts: the points pts of rows ("(n) ids" per point)
+    */
+   private static String kept(Map<String, String> rows, List<String> pts, String mode) {
+      return excluded(rows, rows.keySet().findAll { !pts.contains(it) } as List<String>, mode)
    }
 
    /**

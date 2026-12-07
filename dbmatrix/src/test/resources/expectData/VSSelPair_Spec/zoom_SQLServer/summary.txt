@@ -1,0 +1,68 @@
+zoom ts month               1999-12-01 00:00                   sql     (1) 1999-12-01 00:00=1
+zoom ts month               2019-12-01 00:00                   sql     (1) 2019-12-01 00:00=1
+zoom ts month               2020-02-01 00:00                   sql     (5) 2020-02-01 00:00=5
+zoom ts month               2020-03-01 00:00                   sql     (3) 2020-03-01 00:00=3
+zoom ts month               2021-01-01 00:00                   sql     (1) 2021-01-01 00:00=1
+zoom ts month               null                               sql     (14) null=14
+zoom ts month               null + 2020-02-01 00:00            sql     (19) 2020-02-01 00:00=5, null=14
+zoom ts weekOfYear          1                                  sql     (3) 1=3
+zoom ts weekOfYear          9                                  sql     (5) 9=5
+zoom ts weekOfYear          10                                 sql     (3) 10=3
+zoom ts weekOfYear          null                               sql     (14) null=14
+zoom ts weekOfYear          null + 9                           sql     (19) 9=5, null=14
+zoom ts hourOfDay           0                                  sql     (4) 0=4
+zoom ts hourOfDay           12                                 sql     (2) 12=2
+zoom ts hourOfDay           13                                 sql     (2) 13=2
+zoom ts hourOfDay           23                                 sql     (3) 23=3
+zoom ts hourOfDay           null                               sql     (14) null=14
+zoom ts hourOfDay           null + 0                           sql     (18) 0=4, null=14
+zoom ts month top 3 others  2020-02-01 00:00                   sql+mem (5) 2020-02-01 00:00=5
+zoom ts month top 3 others  2020-03-01 00:00                   sql+mem (3) 2020-03-01 00:00=3
+zoom ts month top 3 others  'Others'                           sql+mem (3) 1999-12-01 00:00=1, 2019-12-01 00:00=1, 2021-01-01 00:00=1
+zoom ts month top 3 others  null                               sql+mem (14) null=14
+zoom ts month top 3 others  null + 'Others'                    sql+mem (17) 'Others'=1, 1999-12-01 00:00=1, 2019-12-01 00:00=1, null=14
+zoom dec                    -2.5                               sql     (1) -2.5=1
+zoom dec                    -0.0001                            sql     (1) -0.0001=1
+zoom dec                    0                                  sql     (1) 0=1
+zoom dec                    0.1                                sql     (1) 0.1=1
+zoom dec                    1                                  sql     (1) 1=1
+zoom dec                    2.4999                             sql     (1) 2.4999=1
+zoom dec                    2.5                                sql     (2) 2.5=2
+zoom dec                    2.5001                             sql     (1) 2.5001=1
+zoom dec                    100                                sql     (1) 100=1
+zoom dec                    12345678.9999                      sql     (1) 12345678.9999=1
+zoom dec                    null                               sql     (14) null=14
+zoom dec                    null + 2.5                         sql     (16) 2.5=2, null=14
+zoom rl                     -0.1                               sql     (1) -0.1=1
+zoom rl                     0                                  sql     (1) 0=1
+zoom rl                     0.1                                sql     (2) 0.1=2
+zoom rl                     0.15                               sql     (1) 0.15=1
+zoom rl                     0.3333333                          sql     (1) 0.3333333=1
+zoom rl                     0.5                                sql     (1) 0.5=1
+zoom rl                     1                                  sql     (1) 1=1
+zoom rl                     2.718                              sql     (1) 2.718=1
+zoom rl                     100.25                             sql     (1) 100.25=1
+zoom rl                     10000000000                        sql     (1) 10000000000=1
+zoom rl                     null                               sql     (14) null=14
+zoom rl                     null + 0.1                         sql     (16) 0.1=2, null=14
+zoom vs                     'abc'                              sql     (4) | memory (3) | expected (2) | #78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; pushed on MySQL, SQL Server), so zooming to abc keeps ABC too and there is no ABC point
+zoom vs                     'ABC'                              sql     no point 'ABC' | expected (1) | #78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; pushed on MySQL, SQL Server), so zooming to abc keeps ABC too and there is no ABC point
+zoom vs                     'abc '                             sql     no point 'abc ' | memory (1) | expected (1) | the database ignores trailing blanks (database rule), so 'abc ' is not a point of its own pushed (SQL Server, DB2) or is counted with abc (Derby)
+zoom vs                     ' abc'                             sql     (1)
+zoom vs                     ''                                 sql     (1)
+zoom vs                     'a%c'                              sql     (1)
+zoom vs                     'a_c'                              sql     (1)
+zoom vs                     'O'Brien'                          sql     (1)
+zoom vs                     'null'                             sql     (1)
+zoom vs                     'abd'                              sql     (1)
+zoom vs                     null                               sql     (14)
+zoom vs                     null + 'abd'                       sql     (15)
+zoom vs named group         'G'                                sql     (19) | memory (18) | expected (17) | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation
+zoom vs named group         'H'                                sql     (5) | memory (4) | expected (2) | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation
+zoom vs named group         ' abc'                             sql     (1)
+zoom vs named group         'a%c'                              sql     (1)
+zoom vs named group         'a_c'                              sql     (1)
+zoom vs named group         'abc '                             sql     no point 'abc ' | memory (1) | expected (1) | the database ignores trailing blanks (database rule), so 'abc ' is not a point of its own pushed (SQL Server, DB2) or is counted with abc (Derby)
+zoom vs named group         'O'Brien'                          sql     (1)
+zoom vs named group         'null'                             sql     (1)
+zoom vs named group         'G' + 'H'                          sql     (20) | memory (19) | expected (19) | the database ignores trailing blanks (database rule), so 'abc ' is not a point of its own pushed (SQL Server, DB2) or is counted with abc (Derby)

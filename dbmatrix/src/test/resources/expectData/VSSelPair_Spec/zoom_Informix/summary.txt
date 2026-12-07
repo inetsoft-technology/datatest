@@ -1,0 +1,68 @@
+zoom ts month               1999-12-01 00:00                   memory  (1) 1999-12-01 00:00=1
+zoom ts month               2019-12-01 00:00                   memory  (1) 2019-12-01 00:00=1
+zoom ts month               2020-02-01 00:00                   memory  (5) 2020-02-01 00:00=5
+zoom ts month               2020-03-01 00:00                   memory  (3) 2020-03-01 00:00=3
+zoom ts month               2021-01-01 00:00                   memory  (1) 2021-01-01 00:00=1
+zoom ts month               null                               memory  (14) null=14
+zoom ts month               null + 2020-02-01 00:00            memory  (19) 2020-02-01 00:00=5, null=14
+zoom ts weekOfYear          1                                  memory  (3) 1=3
+zoom ts weekOfYear          9                                  memory  (5) 9=5
+zoom ts weekOfYear          10                                 memory  (3) 10=3
+zoom ts weekOfYear          null                               memory  (14) null=14
+zoom ts weekOfYear          null + 9                           memory  (19) 9=5, null=14
+zoom ts hourOfDay           0                                  memory  (4) 0=4
+zoom ts hourOfDay           12                                 memory  (2) 12=2
+zoom ts hourOfDay           13                                 memory  (2) 13=2
+zoom ts hourOfDay           23                                 memory  (3) 23=3
+zoom ts hourOfDay           null                               memory  (14) null=14
+zoom ts hourOfDay           null + 0                           memory  (18) 0=4, null=14
+zoom ts month top 3 others  2020-02-01 00:00                   memory  (5) 2020-02-01 00:00=5
+zoom ts month top 3 others  2020-03-01 00:00                   memory  (3) 2020-03-01 00:00=3
+zoom ts month top 3 others  'Others'                           memory  (3) 1999-12-01 00:00=1, 2019-12-01 00:00=1, 2021-01-01 00:00=1
+zoom ts month top 3 others  null                               memory  (14) null=14
+zoom ts month top 3 others  null + 'Others'                    memory  (17) 'Others'=1, 1999-12-01 00:00=1, 2019-12-01 00:00=1, null=14
+zoom dec                    -2.5                               memory  (1) -2.5=1
+zoom dec                    -0.0001                            memory  (1) -0.0001=1
+zoom dec                    0                                  memory  (1) 0=1
+zoom dec                    0.1                                memory  (1) 0.1=1
+zoom dec                    1                                  memory  (1) 1=1
+zoom dec                    2.4999                             memory  (1) 2.4999=1
+zoom dec                    2.5                                memory  (2) 2.5=2
+zoom dec                    2.5001                             memory  (1) 2.5001=1
+zoom dec                    100                                memory  (1) 100=1
+zoom dec                    12345678.9999                      memory  (1) 12345678.9999=1
+zoom dec                    null                               memory  (14) null=14
+zoom dec                    null + 2.5                         memory  (16) 2.5=2, null=14
+zoom rl                     -0.1                               memory  (1) -0.1=1
+zoom rl                     0                                  memory  (1) 0=1
+zoom rl                     0.1                                memory  (2) 0.1=2
+zoom rl                     0.15                               memory  (1) 0.15=1
+zoom rl                     0.3333333                          memory  (1) 0.3333333=1
+zoom rl                     0.5                                memory  (1) 0.5=1
+zoom rl                     1                                  memory  (1) 1=1
+zoom rl                     2.718                              memory  (1) 2.718=1
+zoom rl                     100.25                             memory  (1) 100.25=1
+zoom rl                     10000000000                        memory  (1) 10000000000=1
+zoom rl                     null                               memory  (14) null=14
+zoom rl                     null + 0.1                         memory  (16) 0.1=2, null=14
+zoom vs                     'abc'                              memory  (3) | expected (2) | #78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; pushed on MySQL, SQL Server), so zooming to abc keeps ABC too and there is no ABC point
+zoom vs                     'ABC'                              memory  no point 'ABC' | expected (1) | #78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; pushed on MySQL, SQL Server), so zooming to abc keeps ABC too and there is no ABC point
+zoom vs                     'abc '                             memory  (1)
+zoom vs                     ' abc'                             memory  (1)
+zoom vs                     ''                                 memory  (1)
+zoom vs                     'a%c'                              memory  (1)
+zoom vs                     'a_c'                              memory  (1)
+zoom vs                     'O'Brien'                          memory  (1)
+zoom vs                     'null'                             memory  (1)
+zoom vs                     'abd'                              memory  (1)
+zoom vs                     null                               memory  (14)
+zoom vs                     null + 'abd'                       memory  (15)
+zoom vs named group         'G'                                memory  (18) | expected (17) | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation
+zoom vs named group         'H'                                memory  (4) | expected (2) | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation
+zoom vs named group         ' abc'                             memory  (1)
+zoom vs named group         'a%c'                              memory  (1)
+zoom vs named group         'a_c'                              memory  (1)
+zoom vs named group         'abc '                             memory  (1)
+zoom vs named group         'O'Brien'                          memory  (1)
+zoom vs named group         'null'                             memory  (1)
+zoom vs named group         'G' + 'H'                          memory  (19)

@@ -1,0 +1,70 @@
+ts month rows P: null, 1999-12-01 00:00, 2019-12-01 00:00, 2020-02-01 00:00, 2020-03-01 00:00, 2021-01-01 00:00, total
+ts month rows M: null, 1999-12-01 00:00, 2019-12-01 00:00, 2020-02-01 00:00, 2020-03-01 00:00, 2021-01-01 00:00, total
+details ts month               null               header (14) 12-25
+details ts month               null               count  (14) 12-25
+details ts month               1999-12-01 00:00   header (1) 9
+details ts month               1999-12-01 00:00   count  (1) 9
+details ts month               2019-12-01 00:00   header (1) 7
+details ts month               2019-12-01 00:00   count  (1) 7
+details ts month               2020-02-01 00:00   header (5) 1-4, 10
+details ts month               2020-02-01 00:00   count  (5) 1-4, 10
+details ts month               2020-03-01 00:00   header (3) 5, 6, 11
+details ts month               2020-03-01 00:00   count  (3) 5, 6, 11
+details ts month               2021-01-01 00:00   header (1) 8
+details ts month               2021-01-01 00:00   count  (1) 8
+details ts month               total              count  (25) 1-25
+ts month top 3 others rows P: null, 2020-02-01 00:00, 2020-03-01 00:00, 'Others', total
+ts month top 3 others rows M: null, 2020-02-01 00:00, 2020-03-01 00:00, 'Others', total
+details ts month top 3 others  null               header (14) 12-25
+details ts month top 3 others  null               count  (14) 12-25
+details ts month top 3 others  2020-02-01 00:00   header (5) 1-4, 10
+details ts month top 3 others  2020-02-01 00:00   count  (5) 1-4, 10
+details ts month top 3 others  2020-03-01 00:00   header (3) 5, 6, 11
+details ts month top 3 others  2020-03-01 00:00   count  (3) 5, 6, 11
+details ts month top 3 others  'Others'           header (3) 7-9
+details ts month top 3 others  'Others'           count  (3) 7-9
+details ts month top 3 others  total              count  (25) 1-25
+dec rows P: null, -2.5, -0.0001, 0, 0.1, 1, 2.4999, 2.5, 2.5001, 100, 12345678.9999, total
+dec rows M: null, -2.5, -0.0001, 0, 0.1, 1, 2.4999, 2.5, 2.5001, 100, 12345678.9999, total
+details dec                    null               header (14) 12-25
+details dec                    null               count  (14) 12-25
+details dec                    -2.5               header (1) 10
+details dec                    -2.5               count  (1) 10
+details dec                    -0.0001            header (1) 4
+details dec                    -0.0001            count  (1) 4
+details dec                    0                  header (1) 6
+details dec                    0                  count  (1) 6
+details dec                    0.1                header (1) 3
+details dec                    0.1                count  (1) 3
+details dec                    1                  header (1) 7
+details dec                    1                  count  (1) 7
+details dec                    2.4999             header (1) 8
+details dec                    2.4999             count  (1) 8
+details dec                    2.5                header (2) 1, 2
+details dec                    2.5                count  (2) 1, 2
+details dec                    2.5001             header (1) 9
+details dec                    2.5001             count  (1) 9
+details dec                    100                header (1) 11
+details dec                    100                count  (1) 11
+details dec                    12345678.9999      header (1) 5
+details dec                    12345678.9999      count  (1) 5
+details dec                    total              count  (25) 1-25
+vs named group rows P: ' abc', 'a%c', 'a_c', 'G', 'H', 'null', 'O'Brien', total
+vs named group rows M: ' abc', 'a%c', 'a_c', 'abc ', 'G', 'H', 'null', 'O'Brien', total
+details vs named group         ' abc'             header (1) 5
+details vs named group         ' abc'             count  (1) 5
+details vs named group         'a%c'              header (1) 7
+details vs named group         'a%c'              count  (1) 7
+details vs named group         'a_c'              header (1) 8
+details vs named group         'a_c'              count  (1) 8
+details vs named group         'G'                header (18) 1, 2, 4, 6, 12-25 | memory (18) 1-3, 6, 12-25 | expected (17) 1, 2, 6, 12-25 | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation; the database ignores trailing blanks (database rule), so 'abc ' is a member of G pushed
+details vs named group         'G'                count  (18) 1, 2, 4, 6, 12-25 | memory (18) 1-3, 6, 12-25 | expected (17) 1, 2, 6, 12-25 | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation; the database ignores trailing blanks (database rule), so 'abc ' is a member of G pushed
+details vs named group         'H'                header (2) 3, 11 | memory (4) 1-3, 11 | expected (2) 3, 11 | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation
+details vs named group         'H'                count  (2) 3, 11 | memory (4) 1-3, 11 | expected (2) 3, 11 | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation
+details vs named group         'null'             header (1) 10
+details vs named group         'null'             count  (1) 10
+details vs named group         'O'Brien'          header (1) 9
+details vs named group         'O'Brien'          count  (1) 9
+details vs named group         total              count  (25) 1-25
+details vs named group         'abc '             header no row | memory (1) 4 | expected (1) 4 | database rule: the database ignores trailing blanks, so 'abc ' is not a row of its own pushed (SQL Server, DB2) or selects abc too (Derby)
+details vs named group         'abc '             count  no row | memory (1) 4 | expected (1) 4 | database rule: the database ignores trailing blanks, so 'abc ' is not a row of its own pushed (SQL Server, DB2) or selects abc too (Derby)
