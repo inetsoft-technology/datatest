@@ -190,6 +190,7 @@ Informix 不支持 max rows，viewsheet 运行时在绑定表上加的镜像表�
 ## 6. 维护
 
 - worksheet 由 `.claude/workflow-shared/datatest-gap/` 的生成脚本写进 zip（生成链见该目录 README）：链的输出就是 `src/test/resources/config/dbmatrix-storage.zip`，再用 `ws_dbmatrix_split.py` 得到 ws 模块的 `wsStorage.zip`。改过 zip 要先 `./mvnw clean -Pdbmatrix -pl dbmatrix`。
+- JVM 时区由 pom 固定为 Asia/Shanghai（`-Duser.timezone`，与 `test-dbmatrix.yml` 的 `TZ` 相同）：`VSSelPair_Spec` mv 的 epoch 组按时刻构造数据，summary 里的时间和年份随时区变化。
 - 每个 spec 在新的 JVM 里运行（pom 里 `reuseForks=false`）：`WSPairDst_Spec` 把 JVM 时区设成 America/New_York，必须在该 JVM 读任何数据库日期之前设置；中途切换时，之前创建的对象保留旧时区，下推条件会整体偏移，所以不能和其他用例共用 JVM。
 - `WorksheetTest`、`ViewsheetTest` 每分钟刷新打开的 worksheet、viewsheet 的心跳，单个 worksheet 不受 3 分钟限制。有的场景拆成两个 worksheet（`variableTypes2`、`dialectJoins2`，成对对照每类两个）是在此之前做的，保留。
 - `VSSelPair_Spec` 重新打开 viewsheet 时先关闭上一个（`open`），每个用例结束时关闭最后一个（`cleanup`，`ViewsheetTest.closeVS`），并清掉测试上下文里会记录调用的 mock 的调用记录（产品测试配置的 `securityEngine` 每次权限检查都被调用，一个用例一个库约 15 万次）；`DatatestSpringDuplicateFixConfiguration` 的 mock 都是 `stubOnly`。否则整个 spec 在一个 `-Xmx2g` 的 JVM 里放不下（之前停在 inputVar，现在 15 个用例约 7 分钟，mv 另加约 5 分钟）。其他模块的长时间运行同样受 `securityEngine` 的影响。

@@ -378,9 +378,13 @@ class VSSelPair_Spec extends Specification {
           'the MV and is right', ['SQLServer'], ['mv:chart:dt dt week'])
       put('database rule: without MV Derby cuts the average of a DECIMAL to 4 decimals (1.2749); with MV it is 1.275',
           ['Derby'], ['mv:nullm chart'])
-      String epoch = '#83422 (note): the MV keeps a timestamp as whole seconds in an unsigned int where 0 is NULL: ' +
-         'the epoch and its first second read back as NULL, 2^32 s as NULL, 2^32 + 1 s as 1970-01-01 00:00:01 UTC'
-      put(epoch, all, ['mv:epoch ep values', 'mv:epoch eq values', 'mv:epoch rows'])
+      String epoch = '#83422 (note): the MV reads a timestamp of 0 s back as NULL: EP (with a value before the ' +
+         'epoch, kept as doubles) has the epoch and the epoch + 0.5 s as NULL, 2^32 s and 2^32 + 1 s right'
+      String epochInt = '#83422 (note): EQ (no value before the epoch) is kept as whole seconds in an unsigned int ' +
+         'where 0 is NULL: the epoch and 2^32 s read back as NULL, 2^32 + 1 s as 1970-01-01 00:00:01 UTC'
+      put(epoch, all, ['mv:epoch ep values'])
+      put(epochInt, all, ['mv:epoch eq values'])
+      put(epoch + '; ' + epochInt, all, ['mv:epoch rows'])
       put(epoch + '; the slider does not select the two NULLs', all, ['mv:epoch ep years 1950..1970'])
       put('#83422: the MV keeps an Oracle DATE as a date (the values are right)', ['Oracle'], ['mv:epoch ed values'])
       put('database rule: without MV DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in ' +
@@ -2203,7 +2207,8 @@ class VSSelPair_Spec extends Specification {
                           { ViewsheetSandbox box -> names },
                           { String key -> chartRows((DataSet) sandbox(vt).getData('C' + names.indexOf(key) + 'P')) },
                           { String key -> charts[key][3] },
-                          names.collectEntries { [(it): 'C' + names.indexOf(it) + 'P'] })
+                          names.collectEntries { [(it): 'C' + names.indexOf(it) + 'P'] },
+                          names.findAll { it =~ / (top|bottom) \d/ })
       }
 
       // aggregates of a measure with NULLs: the nullMeasures chart and crosstabs
@@ -2258,12 +2263,13 @@ class VSSelPair_Spec extends Specification {
     * @param keys the keys (items, ranges, components) of the open viewsheet; the keys of both runs are used
     * @param result the result of one key, called right after the viewsheet is opened again
     * @param expected the expected result of a key, or null
-    * @param components the components (key -> assembly) whose MV use is written to the summary: a ranked chart
-    * does not use the MV (VSMVAnalyzer), so only TP must read one
+    * @param components the components (key -> assembly) whose MV use is checked and written to the summary
+    * @param notReading the keys of the components that do not read the MV: a ranked chart does not use it (VSMVAnalyzer)
     */
    private static void withAndWithoutMV(ViewsheetTest vt, String db, String group, List<String> lines,
                                         List<String> problems, Closure<List<String>> keys, Closure<String> result,
-                                        Closure<String> expected, Map<String, String> components = [:])
+                                        Closure<String> expected, Map<String, String> components = [:],
+                                        Collection<String> notReading = [])
    {
       Closure<Map<String, String>> run = {
          Map<String, String> out = new LinkedHashMap<>()
@@ -2298,6 +2304,11 @@ class VSSelPair_Spec extends Specification {
          }
 
          List<String> notMV = components.findAll { key, name -> !readsMV(box, name) }.keySet() as List<String>
+
+         if(notMV as Set != notReading as Set) {
+            problems << group + '_' + db + ': components not reading the MV ' + notMV + ', expected ' + notReading
+         }
+
          Map<String, String> withMV = run()
          lines << group + ' keys without MV: ' + noMV.keySet().findAll { it != 'rows' }.join(', ')
          lines << group + ' keys with MV: ' + withMV.keySet().findAll { it != 'rows' }.join(', ')
@@ -2310,6 +2321,13 @@ class VSSelPair_Spec extends Specification {
             String a = noMV[key] ?: 'no item'
             String b = withMV[key] ?: 'no item'
             String exp = key == 'rows' ? null : expected(key)
+            Closure<Boolean> failed = { String s -> s.startsWith('no item (') || s.startsWith('error ') }
+
+            // a failure on both sides would be judged equal
+            if(failed(a) && failed(b)) {
+               problems << 'mv:' + group + ' ' + key + '_' + db + ': fails without and with MV: ' + a + ' / ' + b
+            }
+
             lines << judge(String.format('%-22s %-36s', group, key), 'mv:' + group + ' ' + key + '_' + db, a, b,
                            exp, problems, 'without MV', 'with MV')
          }
@@ -2344,9 +2362,10 @@ class VSSelPair_Spec extends Specification {
    /**
     * The epoch group of mv_#db: viewsheet vsMVEpoch_&lt;db&gt; on tsEq of DB/pairDates1_&lt;db&gt; with two SQL expression
     * columns added before P and B are copied, EP and EQ (TIMESTAMP, EPOCH_TS, EPOCH_TS2) and ED (DATE, EPOCH_DT),
-    * written as literals
-    * of the JVM time zone in the database's syntax (ws_pair_gen.py ts_lit / dt_lit), so the expected values do not
-    * depend on the machine. Keys: the values of EP, ED and EQ, Count, Sum, Average of PRODUCT_ID by the year of
+    * written as literals of the JVM time zone in the database's syntax (ws_pair_gen.py ts_lit / dt_lit), so EP and
+    * EQ hold the same instants in any time zone. The expected values are computed in the JVM time zone, but the
+    * summary text (wall-clock values, the year of each value) depends on it: the baselines are of Asia/Shanghai,
+    * which the pom sets (-Duser.timezone). Keys: the values of EP, ED and EQ, Count, Sum, Average of PRODUCT_ID by the year of
     * each (charts), and a range slider on the years of EP from 1950 to 1970.
     */
    private static void epochGroup(ViewsheetTest vt, String db, List<String> lines, List<String> problems) {
