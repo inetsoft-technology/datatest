@@ -25,6 +25,7 @@ import inetsoft.test.modules.ViewsheetTest
 import inetsoft.test.mv.MaterializedViewResource
 import inetsoft.test.worksheet.cases.WSPair_Spec
 import inetsoft.uql.ColumnSelection
+import inetsoft.uql.Condition
 import inetsoft.uql.ConditionItem
 import inetsoft.uql.ConditionList
 import inetsoft.uql.JunctionOperator
@@ -58,6 +59,7 @@ import inetsoft.uql.viewsheet.CheckBoxVSAssembly
 import inetsoft.uql.viewsheet.ComboBoxVSAssembly
 import inetsoft.uql.viewsheet.CompositeTimeInfo
 import inetsoft.uql.viewsheet.CrosstabVSAssembly
+import inetsoft.uql.viewsheet.DynamicBindableVSAssembly
 import inetsoft.uql.viewsheet.InputVSAssembly
 import inetsoft.uql.viewsheet.ListBindingInfo
 import inetsoft.uql.viewsheet.ListInputVSAssembly
@@ -273,6 +275,28 @@ class VSSelPair_Spec extends Specification {
       brush("database rule: the database ignores trailing blanks, so 'abc ' is not a point of its own pushed " +
             '(SQL Server, DB2) or selects abc too (Derby)', ['Derby', 'SQLServer', 'DB2'], 'vs named group',
             ["'abc '"])
+
+      // multiBrush: keys "mbrush:[range ]<chart> <p1 + p2>_<db>" and "mdetails:..." (click, range selection)
+      def mbrush = { String reason, List<String> dbs, List<String> kinds, String label ->
+         dbs.each { db ->
+            kinds.each { k ->
+               ['mbrush:', 'mdetails:'].each { map[it + k + 'vs named group ' + label + '_' + db] = reason }
+            }
+         }
+      }
+      String rangeNull = '#83441: a range selection over a group with a blank member gives IS NULL AND ONE_OF ' +
+         '(VSAQuery.replaceGroupValues), no rows'
+      mbrush(rangeNull, all, ['range '], "'G' + 'H'")
+      mbrush(rangeNull, all, ['range '], "'G' + 'a_c'")
+      mbrush(trailing, ['Derby', 'SQLServer', 'DB2'], [''], "'G' + 'H'")
+      mbrush(caseRule, ['Oracle', 'MySQL', 'PostgreSQL', 'Informix'], [''], "'G' + 'a_c'")
+      mbrush(caseRule + '; ' + trailing, ['Derby', 'SQLServer', 'DB2'], [''], "'G' + 'a_c'")
+      mbrush(caseRule, all - 'SQLServer', ['', 'range '], "'H' + 'null'")
+      mbrush(caseRule + "; SQL Server also ignores trailing blanks, so H matches 'abc ' too", ['SQLServer'],
+             ['', 'range '], "'H' + 'null'")
+
+      // ownFilter: keys "own:[back ]<component>_<db>"
+      put(db2Avg, ['DB2'], ['own:chart id >= 4', 'own:back chart id >= 4'])
 
       // crosstabTotal: keys "xtab:<crosstab>_<db>" (the cells) and "xtotal:<crosstab>_<db>" (the total rows)
       map['xtab:average, no totals_DB2'] = 'database rule: DB2 returns the average of an integer column ' +
@@ -1558,6 +1582,284 @@ class VSSelPair_Spec extends Specification {
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
       unjudged(db, ['brush:', 'details:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Points brushed together (vsMultiBrush), by chart of BRUSH_CHARTS. Points of one dimension are joined into one
+    * condition: equal values become ONE_OF (ChartVSAssemblyInfo.convertOr2In), a NULL point or a fraction (BETWEEN)
+    * keeps the ORs; a ONE_OF on a named group is expanded to the members' values and IS NULL for a NULL member
+    * (VSAQuery.replaceGroupValues). Expected: the rows of the points together.
+    */
+   static final Map<String, List<List<String>>> MULTI_BRUSH = [
+      'ts month': [['2020-02-01 00:00', '2020-03-01 00:00'], ['null', '2020-02-01 00:00']],
+      'ts month top 3 others': [["'Others'", '2020-02-01 00:00'], ["'Others'", 'null']],
+      'dec': [['0', '1', '100'], ['2.5', '0.1'], ['null', '2.5']],
+      'vs named group': [["'G'", "'H'"], ["'G'", "'a_c'"], ["'H'", "'null'"], ["'a%c'", "'O'Brien'"]],
+      // values without a twin in case or trailing blanks: no database rule in between
+      'vs': [["'a%c'", "'a_c'"], ["'O'Brien'", "'null'"], ['null', "'a_c'"]],
+   ]
+
+   def 'multiBrush_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsMultiBrush_' + db, 'multiBrush_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      MULTI_BRUSH.eachWithIndex { e, n ->
+         String chart = e.key
+         List spec = BRUSH_CHARTS[chart] ?: EXCLUDE_CHARTS[chart]
+         String name = 'vsMultiBrush' + n + BRUSH_SHEETS[spec[0]] + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name, null, null) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            String id = cols.getAttribute(0).getName()
+            ChartVSAssembly assembly = new ChartVSAssembly(vs, 'C' + t)
+            assembly.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSChartDimensionRef dim = new VSChartDimensionRef((DataRef) c.clone())
+            dim.setGroupColumnValue(c.getName())
+            spec[2](dim, id)
+            assembly.getVSChartInfo().addXField(dim)
+            VSChartAggregateRef agg = new VSChartAggregateRef()
+            agg.setColumnValue(id)
+            agg.setFormulaValue('Count')
+            assembly.getVSChartInfo().addYField(agg)
+            vs.addAssembly(assembly)
+         }
+
+         open(vt)
+         ViewsheetSandbox box = sandbox(vt)
+         Map<String, List<String>> points = ['P', 'M'].collectEntries { t ->
+            DataSet data = (DataSet) box.getData('C' + t)
+            [(t): (0..<data.getRowCount()).collect { pointKey(data.getData(0, it)) }]
+         }
+         String measure = ((ChartVSAssembly) box.getViewsheet().getAssembly('CP')).getVSChartInfo().getYField(0)
+            .getFullName()
+
+         e.value.each { List<String> pts ->
+            String label = pts.join(' + ')
+            // the points as the viewer sends a selection of several points
+            Closure<String> selected = { String t ->
+               pts.every { points[t].contains(it) } ?
+                  pts.collect { measure + '^INDEX:' + points[t].indexOf(it) }.join('``') : null
+            }
+            Map<String, String> rows = spec[3]
+
+            // Oracle stores '' as NULL: product 6 is in the NULL point
+            if(db == 'Oracle' && rows.containsKey("''")) {
+               rows = rows.findAll { it.key != "''" } + ['null': '(15) 6, 12-25']
+            }
+
+            String expected = idList(pts.collectMany { idsOf(rows[it]) }.unique())
+
+            // a click on each point (Ctrl), then a range selection over them (ChartVSAssemblyInfo builds ONE_OF)
+            [false, true].each { boolean range ->
+               String kind = range ? 'range ' : ''
+               open(vt)
+               List<String> brushed = ['P', 'M'].collect { t ->
+                  if(selected(t) == null) {
+                     return 'no point'
+                  }
+
+                  VSChartBrushEvent event = new VSChartBrushEvent()
+                  event.setChartName('C' + t)
+                  event.setRangeSelection(range)
+                  event.setSelected(selected(t))
+                  vt.viewsheetResource.brushOnChart(event, vt.principal)
+                  return null
+               }
+               box = sandbox(vt)
+               String a = brushed[0] ?: idsOrError(box, 'TP')
+               String b = brushed[1] ?: idsOrError(box, 'TM')
+
+               if(brushed[1] == null && plan(box, 'V_MM_TM') != 'memory') {
+                  problems << kind + chart + ' ' + label + ': the brushed table M is not computed in memory'
+               }
+
+               String head = String.format('%-7s %-22s %-34s', range ? 'rbrush' : 'brush', chart, label)
+               lines << judge(head + String.format(' %-6s', plan(box, 'V_MP_TP')),
+                              'mbrush:' + kind + chart + ' ' + label + '_' + db, a, b, expected, problems)
+               lines << '        conditions ' + conditionDetail(brushCondition(box, 'V_MP_TP'))
+
+               open(vt)
+               List<String> details = ['P', 'M'].collect { t ->
+                  if(selected(t) == null) {
+                     return 'no point'
+                  }
+
+                  VSChartShowDetailsEvent event = new VSChartShowDetailsEvent()
+                  event.setChartName('C' + t)
+                  event.setColumn(0)
+                  event.setRangeSelection(range)
+                  event.setSelected(selected(t))
+
+                  try {
+                     return detailIds(vt.viewsheetResource.showDetailOnChart(event, 'C' + t, vt.principal))
+                  }
+                  catch(Exception ex) {
+                     return error(ex)
+                  }
+               }
+               lines << judge(String.format('%-7s %-22s %-34s %-6s', range ? 'rdetail' : 'details', chart, label, ''),
+                              'mdetails:' + kind + chart + ' ' + label + '_' + db, details[0], details[1], expected,
+                              problems)
+            }
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['mbrush:', 'mdetails:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * the products of an id list as idList() writes it: "(4) 1, 2, 12-25" -> [1, 2, 12, ..., 25]
+    */
+   private static List<Integer> idsOf(String text) {
+      String list = text.replaceFirst(/^\(\d+\) ?/, '')
+
+      return list ? list.split(', ').collectMany { String part ->
+         part.contains('-') ? ((part.split('-')[0] as int)..(part.split('-')[1] as int)).toList() : [part as int]
+      } : []
+   }
+
+   /**
+    * a condition list as text: "(level) attribute [not] operation [values]", junctions as and / or
+    */
+   private static String conditionDetail(ConditionList conds) {
+      if(conds == null) {
+         return 'none'
+      }
+
+      return (0..<conds.getSize()).collect { i ->
+         def item = conds.getItem(i)
+
+         if(item instanceof JunctionOperator) {
+            return ((JunctionOperator) item).getJunction() == JunctionOperator.OR ? 'or' : 'and'
+         }
+
+         ConditionItem citem = (ConditionItem) item
+         XCondition cond = citem.getXCondition()
+         String text = '(' + citem.getLevel() + ') ' + citem.getAttribute()?.getName() + ' ' +
+            (cond.isNegated() ? 'not ' : '') + cond.getOperation()
+
+         if(cond instanceof Condition) {
+            text += ' [' + (0..<((Condition) cond).getValueCount()).collect {
+               Object v = ((Condition) cond).getValue(it)
+               v == null ? 'null' : "'" + v + "'"
+            }.join(', ') + ']'
+         }
+
+         return text
+      }.join(' ')
+   }
+
+   /**
+    * the brush condition a table receives from the charts on the same worksheet table (VSAQuery.applySharedCondition)
+    */
+   private static ConditionList brushCondition(ViewsheetSandbox box, String name) {
+      TableAssembly table = (TableAssembly) box.getAssetQuerySandbox().getWorksheet().getAssembly(name)
+      return table?.getPreRuntimeConditionList()?.getConditionList()
+   }
+
+   /**
+    * Components with their own filter (Conditions of the component), vsOwnFilter: name -> [kind, filter on
+    * PRODUCT_ID as [operation, values], expected]. A chart shows Count, Sum, Average of PRODUCT_ID (no dimension),
+    * a table the products. All are on the same worksheet table: P (bound directly, as #83276) or M (a mirror).
+    * The filter of a component goes into the pre conditions of the table it is bound to (ViewsheetSandbox
+    * .getBoundTable); each component must have only its own.
+    */
+   static final Map<String, List> OWN_FILTERS = [
+      'chart id <= 5': ['chart', [XCondition.LESS_THAN, true, [5]], '5|15|3'],
+      'chart id >= 4': ['chart', [XCondition.GREATER_THAN, true, [4]], '22|319|14.5'],
+      'table id 10..20': ['table', [XCondition.BETWEEN, false, [10, 20]], '(11) 10-20'],
+      'chart no filter': ['chart', null, '25|325|13'],
+      'table no filter': ['table', null, '(25) 1-25'],
+   ]
+
+   def 'ownFilter_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsOwnFilter_' + db, 'ownFilter_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+      List<String> names = OWN_FILTERS.keySet() as List<String>
+      build(vt, 'pairDates1_' + db, 'tsEq_' + db, 'vsOwnFilter_' + db, null, null) {
+         Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         DataRef id = cols.getAttribute(0)
+         names.eachWithIndex { String key, int i ->
+            List spec = OWN_FILTERS[key]
+            DynamicBindableVSAssembly assembly
+
+            if(spec[0] == 'chart') {
+               addChart(vs, 'F' + i + t, t, id, id.getName(), [null, null, null])
+               assembly = (DynamicBindableVSAssembly) vs.getAssembly('F' + i + t)
+            }
+            else {
+               TableVSAssembly table = new TableVSAssembly(vs, 'F' + i + t)
+               table.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+               table.setColumnSelection(cols.clone())
+               vs.addAssembly(table)
+               assembly = table
+            }
+
+            if(spec[1] != null) {
+               AssetCondition cond = new AssetCondition(id.getDataType())
+               cond.setOperation(spec[1][0])
+               cond.setEqual(spec[1][1])
+               spec[1][2].each { cond.addValue(Tool.getData(id.getDataType(), it as String)) }
+               ConditionList conds = new ConditionList()
+               conds.append(new ConditionItem((DataRef) id.clone(), cond, 0))
+               assembly.setPreConditionList(conds)
+            }
+         }
+      }
+
+      // the components read in order, then in the reverse order in a new viewsheet
+      [names, names.reverse()].eachWithIndex { List<String> order, int pass ->
+         open(vt)
+         ViewsheetSandbox box = sandbox(vt)
+         order.each { String key ->
+            int i = names.indexOf(key)
+            List<String> got = ['P', 'M'].collect { t ->
+               try {
+                  return OWN_FILTERS[key][0] == 'chart' ? chartRows((DataSet) box.getData('F' + i + t)) :
+                     ids(box.getVSTableLens('F' + i + t, false))
+               }
+               catch(Exception ex) {
+                  return error(ex)
+               }
+            }
+            String path = OWN_FILTERS[key][0] == 'chart' ? chartPath(box, 'F' + i + 'P') : plan(box, 'P')
+            lines << judge(String.format('%-6s %-18s %-8s', pass == 0 ? 'order' : 'back', key, path),
+                           'own:' + (pass == 0 ? '' : 'back ') + key + '_' + db, got[0], got[1],
+                           OWN_FILTERS[key][2], problems)
+         }
+
+         lines << '    conditions on the worksheet table P: ' +
+            conditionText(((TableAssembly) box.getAssetQuerySandbox().getWorksheet().getAssembly('P'))
+                             ?.getPreRuntimeConditionList()?.getConditionList())
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['own:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:

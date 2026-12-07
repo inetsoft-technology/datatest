@@ -1,0 +1,12 @@
+order  chart id <= 5      sql      5|15|3
+order  chart id >= 4      sql      22|319|14.5
+order  table id 10..20    sql      (11) 10-20
+order  chart no filter    sql      25|325|13
+order  table no filter    sql      (25) 1-25
+    conditions on the worksheet table P: none
+back   table no filter    sql      (25) 1-25
+back   chart no filter    sql      25|325|13
+back   table id 10..20    sql      (11) 10-20
+back   chart id >= 4      sql      22|319|14.5
+back   chart id <= 5      sql      5|15|3
+    conditions on the worksheet table P: none

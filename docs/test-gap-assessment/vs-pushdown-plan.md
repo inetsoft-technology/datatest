@@ -14,7 +14,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 - `setRuntimeConditionList`（:5066）按 `post = !isPlain() || !getAggregateInfo().isEmpty()`（:5092）决定位置：表是聚合表或交叉表时放到 post，否则放到 pre（WHERE）。pre 条件还会复制到引用这张表的子查询表（:5106-5140）。
 - **已确认**：worksheet 表绑定到 vs 后，运行时改名为 `<表>_O`，上面加一张不带聚合的镜像表（`Viewsheet.createMirrorTable`），条件放在镜像表上，所以总是进 pre。绑定聚合表时，下推的是“分组子查询外面加 WHERE”：`select ... from (select ... group by ...) T_O where ...`，一条 SQL。post 分支只用于没有镜像的表（embedded、cube）。
 - pre 条件之间只有 AND 时，`PreAssetQuery.mergeWhere` 把能合并的条件放进 WHERE，其余在内存执行；有 OR 时整组在内存。所以两个选择组件中一个不可合并（例如 vs 脚本计算字段）时，另一个仍下推。**已确认**（`mixedMerge`）：同一个值在两个列表上都选中，结果是 SQL 规则和内存规则各自保留的行的交集，比任一单独选择都少。
-- 以下条件也追加到 pre：图表、表格自身的过滤，日期比较的区间（`getBoundTable` :1207-1228、`appendDateComparisonConditions` :1300-1318），zoom（`ChartVSAQuery.mergeZoomConds` :525-600）。
+- 以下条件也追加到 pre：图表、表格自身的过滤，日期比较的区间（`getBoundTable` :1207-1228、`appendDateComparisonConditions` :1300-1318），zoom（`ChartVSAQuery.mergeZoomConds` :525-600）。**已确认无问题**（`ownFilter`）：同一张 ws 表上的图表、表格各带自身的过滤，每个组件只受自己的过滤，ws 表上不残留，读取顺序无关，7 个库两边一致（日期比较会残留，见 2.8 的 #83276）。
 - brush 和钻取过滤作用到其他组件，经 `VSAQuery.applySharedCondition`（:656-735）。
 
 ### 下推的判定
@@ -158,7 +158,8 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | brush 整数值点 | **已修复**（#83007，由 #83026 的修复解决，`6ed9cd483b` 复查）：DECIMAL、REAL 表达式列上 0、1、100 等点原来按字符串值下推，PostgreSQL 查询失败 |
 | 未展开的 Others | **已确认无问题**：brush Others 点选中被归入 Others 的行，7 个库两边一致 |
 | named group 的空值成员 | **已修复**（#83009，`7de2cc5c2c` 复查）：成员 `''` 下推正确，`''` 行在组内；剩下的差异是成员的大小写、尾部空格按库规则（#78887、#82382） |
-| named group 的 null 项（`VSAQuery:902`） | 未复现：单点 brush 和 show details 生成的组条件是 OR 连接的等值（`SNamedGroupInfo.getGroupCondition`），不经过 one of 分支；推测多点选择时会走到 |
+| 多点 brush、show details | **无问题**（`multiBrush`）：点选（Ctrl）几个点得到 OR 连接的条件；范围选择在条形图上是 `PHYSICAL_RANGE`，同一维度的点合成 ONE_OF（日期分组值、整数为 IN，小数 BETWEEN 和 NULL 点保留 OR）。月份、Others + 月份、DEC、字符串的点两种选法 7 个库两边与期望一致；named group 的其余差异是成员的大小写、尾部空格规则（#78887、#82382） |
+| named group 的 null 项（`VSAQuery:902`） | **已确认**（#83441）：范围选择含空白成员的组（G = abc、''）和其他点时，`replaceGroupValues` 把空白成员的 IS NULL 与 ONE_OF 用 AND 连接，没有行；7 个库两边都是，brush 和 show details 相同。点选不经过这个分支，正确 |
 | show details | **已确认**：每个点的明细与 brush 选中的行相同（上面几条同样出现） |
 
 ### 2.7 输入组件作变量
@@ -268,14 +269,16 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | vsNullMeasures（已完成：`VSSelPair_Spec.nullMeasures`） | 度量含 NULL 的图表、交叉表（计数、去重计数、和、平均、最小、最大，含全为 NULL 的组和总计） | 见第 4 节第 4 项 |
 | vsInputVar（已完成：`VSSelPair_Spec.inputVar`） | Combo、Radio、Check Box、Text Input、Slider、Spinner 给变量，列为 DECIMAL、BIGINT、DATE、TIMESTAMP；Check Box 接 `one of` | 见 2.7 |
 | vsDateCompare（已完成：`VSSelPair_Spec.dateCompare`） | 日期比较：标准时段、to date、same day、自定义时段，TIMESTAMP 与 DATE 列，结束日固定；同一张表上两张图表 | 见 2.8 |
+| vsMultiBrush（已完成：`VSSelPair_Spec.multiBrush`） | brush 的 4 张图加不带 named group 的 VS 图，几个点同时 brush、show details，点选和范围选择 | 见 2.6 |
+| vsOwnFilter（已完成：`VSSelPair_Spec.ownFilter`） | 同一张 ws 表上三张图表、两张表格，各带或不带自身的过滤，正序、倒序读取 | 见第 1 节 |
 | vsMV（已完成：`VSSelPair_Spec.mv`） | selNull、selNumbers、rangeDates、chartDate、nullMeasures 的数据上，以及运行时加的 1970、2038、2106 前后的时间戳和日期，同一 viewsheet 不用与用 MV 各跑一遍 | 见 2.9 |
 
-vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum、vsSelAgg、vsChartDate、vsBrush、vsCrosstabTotal、vsExclude、vsInputVar、vsDateCompare、vsMV 已完成。M 一侧（Merge SQL = false 的镜像）上，绑定的 ws 聚合表、图表和交叉表自己的聚合都在内存执行（vsSelAgg、vsChartDate、vsCrosstabTotal 确认）；图表的执行路径用 `ChartVSAQuery` 生成的表检查。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
+vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum、vsSelAgg、vsChartDate、vsBrush、vsCrosstabTotal、vsExclude、vsInputVar、vsDateCompare、vsMV、vsMultiBrush、vsOwnFilter 已完成。M 一侧（Merge SQL = false 的镜像）上，绑定的 ws 聚合表、图表和交叉表自己的聚合都在内存执行（vsSelAgg、vsChartDate、vsCrosstabTotal 确认）；图表的执行路径用 `ChartVSAQuery` 生成的表检查。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
 
 **后续项**（风险与上面的样板相同，样板做完后再补）：
 
 - 选择列表中时间戳丢毫秒、TIME 列按秒取区间（2.1）。
-- pre 条件复制到子查询表；表格、图表自身的过滤；zoom。
+- pre 条件复制到子查询表；zoom。
 - show details、钻取（2.6）。
 - Calc 表公式（2.10）。
 - Selection Container、表格列过滤等其他产生条件的组件；选择组件之间的关联状态（Java `equals` 与数据库 DISTINCT 规则）。
@@ -289,7 +292,7 @@ vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetRe
 | 问题类型 | 已确认 | 无问题 | 未测 |
 |---|---|---|---|
 | 界面取值转成条件值时的类型（double、字符串）；PostgreSQL 对类型最严，要必测 | 数值 slider（#82645，已修）；聚合列上的选择列表（#82976，部分修复，REAL 聚合回归）；数值 SQL 表达式列上的选择（#83026，已修）；列类型 float、值为 double 时选择被丢掉（#83028，已修）；brush 整数值点（#83007，已修）；brush 小数点 ±0.0001（#83008，已修）；BIGINT 列表输入组件的项在浏览器里按 double 取整（#83268）；Text Input 给数值变量是 String（#83269） | 日期 slider、日历的边界；物理数值列上的选择 | 数值列上的 selection tree；表格列过滤 |
-| `''` 与 NULL | 选择列表、selection tree 的空白项（#82640，已修）；named group 的空值成员（#83009，已修）；组合 slider 第一列为 `''` 的刻度（#82974，已修）；内存 is null 匹配 `''`（#82547，ws）；exclude 含空白成员的 named group（#83179，Oracle 另有 #83180）；MV 把 `''` 存成 NULL，明细显示 null（#83416 备注） | 图表、交叉表的 NULL 组；exclude 空值点 | 交叉表的 named group；单列字符串 slider；Selection Container |
+| `''` 与 NULL | 选择列表、selection tree 的空白项（#82640，已修）；named group 的空值成员（#83009，已修）；组合 slider 第一列为 `''` 的刻度（#82974，已修）；内存 is null 匹配 `''`（#82547，ws）；exclude 含空白成员的 named group（#83179，Oracle 另有 #83180）；范围选择含空白成员的 named group（#83441）；MV 把 `''` 存成 NULL，明细显示 null（#83416 备注） | 图表、交叉表的 NULL 组；exclude 空值点 | 交叉表的 named group；单列字符串 slider；Selection Container |
 | 排序规则（大小写、尾部空格、标点） | 组合 slider 的字符串区间（#82975，已修）；选择列表的 DISTINCT、分组（数据库规则，#82382）；用 MV 时字符串 = 精确匹配（#83416，待答复） | 日期、数值的区间 | 单列字符串 slider；按值排序加 Top N |
 | 日期函数下推 | WeekOfYear（#82200，已修）；SQL Server DATE 列的 Week（#83278）；Derby HourOfDay 的 NULL（#82978，已修）；交叉表聚合不下推时日期级别失效（#83022，已修） | 年、季、月、周、日、时等其他级别，图表和 brush；用 MV 时日期级别在 Java 里算，与期望一致（`mv`） | 交叉表的其他日期级别、列方向的日期维度 |
 | 大数与精度 | BIGINT 求和超过 2^53 的选中（#82976，已修）；超过 2^53 的列表项合并（#83027，已修）；MySQL、PostgreSQL 上 BIGINT 平均读错（#82977，ws 层，已修）；MV 里 BIGINT 按 double（#82941）、REAL 的项是扩成的 double 且选中不过滤（#83426）、时间戳只到秒和 Oracle DATE 丢时分秒（#83422） | INT 求和超过 2^31；用 MV 时 INT、DECIMAL 的项和选择，时间戳、日期按整日、整时、整月、整年的范围选择 | 小数位多的 DECIMAL 在图表、交叉表上的显示和总计 |
@@ -298,6 +301,5 @@ vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetRe
 ## 6. 待确认
 
 - Informix 上 viewsheet 的选择不下推，是否为预期行为（#82642，待开发答复）。
-- 推测的 bug：`VSAQuery:902`（named group 的 null 项）单点 brush 走不到，多点选择时再验证。
 - Informix 上 vs 的选择从不下推（#82642），这批样板在 Informix 上只测到内存一侧；对 Informix 的下推结论都来自 worksheet 的成对对照。
-- 还没有样板的交互：多点 brush（`VSAQuery:902` 的 null 项）、zoom（与 exclude 同一服务，条件不取反）、钻取、交叉表的 show details、表格列过滤、Selection Container、Calc 表（见“后续项”）。
+- 还没有样板的交互：zoom（与 exclude 同一服务，条件不取反）、钻取、交叉表的 show details、表格列过滤、Selection Container、Calc 表（见“后续项”）。
