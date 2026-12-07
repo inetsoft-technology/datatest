@@ -8,7 +8,7 @@
 
 | spec | 怎么建表 | 怎么判定 |
 |---|---|---|
-| `WSMultiDB_Spec`（30 个用例） | 每个库一组表 `<库>_<场景>`；多数场景配一张内存版 `<场景>Mem` / `NoSQL` / `Js`（条件或分组放在脚本表达式副本上，join、集合运算关闭合并） | 每张表一个基线，另有 `.plan.txt` 记录是否下推（`exportMergePlan`）；基线按 SQL 语义独立核对过，已知错误的结果保留现状并在用例注释里写 bug 号 |
+| `WSMultiDB_Spec`（31 个用例） | 每个库一组表 `<库>_<场景>`；多数场景配一张内存版 `<场景>Mem` / `NoSQL` / `Js`（条件或分组放在脚本表达式副本上，join、集合运算关闭合并） | 每张表一个基线，另有 `.plan.txt` 记录是否下推（`exportMergePlan`）；基线按 SQL 语义独立核对过，已知错误的结果保留现状并在用例注释里写 bug 号 |
 | `VSSelPair_Spec`（15 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；聚合用例在 P 和 M 上做同样的聚合；两边各有 selection list、selection tree、range slider（含组合值）、calendar、输入组件（给 ws 变量）、图表（含日期比较）或交叉表，以及表格 | 用例逐项选中列表里的每一项、按区间拖动 slider、或在日历上选日期（走 viewer 的选择服务和日历服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
 | `WSPair_Spec`（3 个用例 × 7 个库）、`WSPairDst_Spec`（1 个用例 × 7 个库，夏令时） | 每个条件两张表，行相同：`<条件>_<库>` 下推；`<条件>Mem_<库>` 把条件与永不为真的隐藏脚本列条件 OR 起来，整组留在内存 | 用例自己逐对比较：结果必须相同，除非在 `ALLOWED` 里写明原因（bug 号或数据库规则）；白名单里的条目不再有差异时也算失败。每个库一个 `summary.txt` 基线（每对保留的行、是否真的走 SQL） |
 
@@ -22,6 +22,7 @@
 | fullOuterJoin | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | G11 |
 | statAggregate | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G11 |
 | dateGroup | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G11 |
+| dateGroupMonday | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | #82200 |
 | maxRows | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G11 |
 | nonEquiJoin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G8 |
 | stringCompare | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G8 |
