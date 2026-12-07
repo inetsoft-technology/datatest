@@ -8,7 +8,7 @@
 
 | spec | 怎么建表 | 怎么判定 |
 |---|---|---|
-| `WSMultiDB_Spec`（29 个用例） | 每个库一组表 `<库>_<场景>`；多数场景配一张内存版 `<场景>Mem` / `NoSQL` / `Js`（条件或分组放在脚本表达式副本上，join、集合运算关闭合并） | 每张表一个基线，另有 `.plan.txt` 记录是否下推（`exportMergePlan`）；基线按 SQL 语义独立核对过，已知错误的结果保留现状并在用例注释里写 bug 号 |
+| `WSMultiDB_Spec`（31 个用例） | 每个库一组表 `<库>_<场景>`；多数场景配一张内存版 `<场景>Mem` / `NoSQL` / `Js`（条件或分组放在脚本表达式副本上，join、集合运算关闭合并） | 每张表一个基线，另有 `.plan.txt` 记录是否下推（`exportMergePlan`）；基线按 SQL 语义独立核对过，已知错误的结果保留现状并在用例注释里写 bug 号 |
 | `VSSelPair_Spec`（15 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；聚合用例在 P 和 M 上做同样的聚合；两边各有 selection list、selection tree、range slider（含组合值）、calendar、输入组件（给 ws 变量）、图表（含日期比较）或交叉表，以及表格 | 用例逐项选中列表里的每一项、按区间拖动 slider、或在日历上选日期（走 viewer 的选择服务和日历服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
 | `WSPair_Spec`（3 个用例 × 7 个库）、`WSPairDst_Spec`（1 个用例 × 7 个库，夏令时） | 每个条件两张表，行相同：`<条件>_<库>` 下推；`<条件>Mem_<库>` 把条件与永不为真的隐藏脚本列条件 OR 起来，整组留在内存 | 用例自己逐对比较：结果必须相同，除非在 `ALLOWED` 里写明原因（bug 号或数据库规则）；白名单里的条目不再有差异时也算失败。每个库一个 `summary.txt` 基线（每对保留的行、是否真的走 SQL） |
 
@@ -22,6 +22,7 @@
 | fullOuterJoin | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | G11 |
 | statAggregate | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G11 |
 | dateGroup | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G11 |
+| dateGroupMonday | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | #82200 |
 | maxRows | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G11 |
 | nonEquiJoin | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G8 |
 | stringCompare | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | G8 |
@@ -53,14 +54,15 @@ G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算
 
 ## 3. WSMultiDB_Spec 用例 × 测试点
 
-"已知差异"只列基线里保留的、下推与内存或各库之间的不同：bug 号是产品缺陷，"规则"是数据库自身的行为。
+"已知差异"只列基线里保留的、下推与内存或各库之间的不同：bug 号是产品缺陷，"规则"是数据库自身的行为。dateGroup、dateGroupMonday、dialectDates、dialectTimestamps 的基线对应 stylebi main community `9cd2efe70b`（2026-12-05 构建，含 #82200 的修复）。
 
 | 用例 | 测试点 | 已知差异 |
 |---|---|---|
 | setOperation | union（distinct）、minus；两边都有 NULL 时集合运算把 NULL 视为相等并去重；记录各库是否下推 | — |
 | fullOuterJoin | NULL 键不匹配；重复键（36 行不能被去重）；join 后再加条件；MySQL、Derby 没有 FULL JOIN 时走内存 | — |
 | statAggregate | Sum、Avg、Count 忽略 NULL；全 NULL 组；样本方差、标准差（一个值为 0，#80342）；相关系数；Median、Mode 使整组聚合走内存 | DB2 整数列 Avg 下推为整数（规则，同 #76921） |
-| dateGroup | WeekOfYear、DayOfWeek、Week、Quarter，下推与脚本列副本（内存）对照，15 个跨年日期 | #82200 WeekOfYear 各库 SQL 与内存不同 |
+| dateGroup | WeekOfYear、DayOfWeek、Week、Quarter，下推与脚本列副本（内存）对照，15 个跨年日期 | — |
+| dateGroupMonday | 同 dateGroup，组织属性 Week Start Day 为周一：WeekOfYear 仍下推，SQL 与内存都按周一分周；Week 改在内存算；DayOfWeek 不随周起始日变化 | — |
 | maxRows | 带排序的 max rows、distinct + max rows、分组排序 + max rows、内存分组；作为子查询被 join 时的行限制 | 不排序的分组 + max rows 不放（保留哪些组由数据库决定，#80446） |
 | nonEquiJoin | `>=` join：并列值；BIGINT 对小数；数字对字符串；大小写 | #82263 Long 对小数按 long 比较；#82264 不同类型时比较器忽略条件；大小写按库排序规则（#78887、#79386 文档） |
 | stringCompare | =、starting with、contains、like 的大小写；尾部空格 | 大小写、尾部空格按库规则，内存不区分大小写、保留尾部空格（文档） |
@@ -80,8 +82,8 @@ G11 的 `setOperation`、`fullOuterJoin` 没有 DB2 的表；DB2 的集合运算
 | dialectJoins / dialectJoins2 | 各种 join 类型，重复键；NULL 键的 inner、left、full join | — |
 | dialectOrderBy | 按隐藏列排序、distinct + 排序、分组按组或按计数排序，配 max rows | — |
 | dialectGroupBy | SQL 表达式分组（LOWER）；一个查询里两个 DistinctCount | — |
-| dialectDates | DATE 列上的各日期级别 | #82200 |
-| dialectTimestamps | TIMESTAMP 列上的各日期级别 | #82200 |
+| dialectDates | DATE 列上的各日期级别 | — |
+| dialectTimestamps | TIMESTAMP 列上的各日期级别 | — |
 | dialectTimes | TIMESTAMP 列上的各时间级别 | — |
 | clickhouseSamples | G8、G11 中在 ClickHouse 上不同的场景：大小写、通配符、尾部空格、空串、`>=` join、full join、集合运算、统计、top | #82263、#82264；#82307 协方差 SQL 被 ClickHouse 拒绝（该表不放） |
 | h2Samples | G11 的日期分组（120 个订单的 WeekOfYear、DayOfWeek、Week、Quarter，另有脚本副本版）和 max rows（top、distinct、groupSort、groupMem，前三个与 CUSTOMERS 做 join）在 H2 上的执行路径和结果 | 不是差异：h2 没有日期函数、不支持 maxrows，分组、排序、限行都在内存做（plan 记录），结果与 JDBC 读出的数据独立计算一致 |

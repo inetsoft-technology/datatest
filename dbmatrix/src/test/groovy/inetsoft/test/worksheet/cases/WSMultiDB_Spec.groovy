@@ -3,7 +3,10 @@ package inetsoft.test.worksheet.cases
 import inetsoft.test.modules.WorksheetTest
 import inetsoft.test.core.TUtil
 import spock.lang.Specification
+import inetsoft.report.composition.execution.AssetDataCache
+import inetsoft.sree.SreeEnv
 import inetsoft.sree.security.SRPrincipal
+import inetsoft.util.Tool
 import spock.lang.Ignore
 import spock.lang.Retry
 import spock.lang.IgnoreRest
@@ -97,16 +100,55 @@ class WSMultiDB_Spec extends Specification {
       // DayOfWeek, Week and Quarter agree everywhere, in SQL and in memory, under the test servers' US session
       // settings: Oracle to_char(d,'D') follows NLS_TERRITORY and SQL Server datepart(dw) follows @@DATEFIRST
       // (GERMANY / DATEFIRST 1 make both Monday-based), while memory follows week.start (default Sunday).
-      // WeekOfYear in memory is the same in every database: Sunday-based weeks, the week of January 1 is week 1,
-      // so 2002-12-30, 2003-12-31 and 2004-12-27 are week 1. In SQL it differs from that on the same data (#82200).
-      // The baselines keep today's SQL results: MySQL, SQL Server, DB2 give 53 for those three days; PostgreSQL
-      // (ISO weeks) 53 for 2004-12-27 and 2005-01-01, 1 for 2005-01-04 and 2005-01-08; Oracle (WW, 7-day blocks
-      // from January 1) is off by one for most dates after the first Sunday of the year. Informix pushes Quarter and
-      // DayOfWeek but not Week and WeekOfYear, which it computes in memory like Derby.
+      // WeekOfYear: Sunday-based weeks, the week of January 1 is week 1, so 2002-12-30, 2003-12-31 and 2004-12-27
+      // are week 1; the same in SQL and in memory on every database (#82200, fixed in stylebi 6574aff702: the SQL
+      // used each database's own week number). Informix pushes Quarter and DayOfWeek but not Week and WeekOfYear,
+      // which it computes in memory like Derby.
       wstest.executeWS('1^2^__NULL__^DB/dateGroup', null, null)
 
       expect:
       wstest.compareData(null)
+   }
+
+   def 'dateGroupMonday' () {
+      caseName =  specificationContext.currentIteration.name
+      wstest = new WorksheetTest(caseName)
+      wstest.exportMergePlan = true
+      // dateGroup with the Week Start Day (organization property week.start) set to Monday. WeekOfYear is still
+      // pushed where dateGroup pushes it and follows the week start in SQL and in memory: Monday-based weeks, the
+      // week of January 1 is week 1, so Sunday 2002-01-06 and 2003-01-05 are week 1 and 2004-02-29 is week 9.
+      // Week moves to the Monday of the week and is computed in memory (not pushed with a week start other than
+      // Sunday). DayOfWeek does not follow the week start (Sunday is 1) and is as in dateGroup.
+      // The organization property is set once the worksheet is opened (the organization comes from its principal);
+      // like saving the Week Start Day in EM, the parsed week start and the worksheet data cache are cleared.
+      wstest.initWS('1^2^__NULL__^DB/dateGroup', null)
+
+      try {
+         setWeekStart('Monday')
+         assert Tool.getFirstDayOfWeek() == Calendar.MONDAY
+         wstest.executeWS('1^2^__NULL__^DB/dateGroup', null, null)
+      }
+      finally {
+         setWeekStart(null)
+      }
+
+      expect:
+      wstest.compareData(null)
+   }
+
+   /**
+    * Set (or reset with null) the organization's week start like saving the Week Start Day in EM does.
+    */
+   private static void setWeekStart(String day) {
+      if(day == null) {
+         SreeEnv.resetProperty('week.start', true)
+      }
+      else {
+         SreeEnv.setProperty('week.start', day, true)
+      }
+
+      Tool.clearWeekStartCache()
+      AssetDataCache.getCache().clearCache()
    }
 
    def 'maxRows' () {
@@ -511,7 +553,6 @@ class WSMultiDB_Spec extends Specification {
       wstest = new WorksheetTest(caseName)
       wstest.exportMergePlan = true
       // the date levels on a DATE column (the group dialog offers no time level for it).
-      // #82200: WeekOfYear differs pushed and in memory on Oracle and PostgreSQL, kept as today.
       wstest.executeWS('1^2^__NULL__^DB/dialectDates', null, null)
 
       expect:
@@ -523,7 +564,6 @@ class WSMultiDB_Spec extends Specification {
       wstest = new WorksheetTest(caseName)
       wstest.exportMergePlan = true
       // the date levels on a TIMESTAMP column.
-      // #82200: WeekOfYear differs pushed and in memory on Oracle, MySQL and PostgreSQL, kept as today.
       wstest.executeWS('1^2^__NULL__^DB/dialectTimestamps', null, null)
 
       expect:
