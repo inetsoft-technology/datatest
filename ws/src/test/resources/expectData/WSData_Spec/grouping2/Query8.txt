@@ -426,6 +426,11 @@ QuarterOfYear(order_date), MonthOfYear(order_date), WeekOfYear(order_date), DayO
 3rd, Sep, 40, 28, Tue
 3rd, Sep, 40, 29, Mon
 3rd, Sep, 40, 30, Tue
+4th, Dec, 1, 27, Mon
+4th, Dec, 1, 28, Tue
+4th, Dec, 1, 30, Mon
+4th, Dec, 1, 30, Thu
+4th, Dec, 1, 31, Wed
 4th, Dec, 49, 2, Thu
 4th, Dec, 49, 2, Tue
 4th, Dec, 49, 3, Tue
@@ -455,11 +460,6 @@ QuarterOfYear(order_date), MonthOfYear(order_date), WeekOfYear(order_date), DayO
 4th, Dec, 52, 24, Fri
 4th, Dec, 52, 26, Thu
 4th, Dec, 52, 27, Sat
-4th, Dec, 53, 27, Mon
-4th, Dec, 53, 28, Tue
-4th, Dec, 53, 30, Mon
-4th, Dec, 53, 30, Thu
-4th, Dec, 53, 31, Wed
 4th, Nov, 44, 1, Sat
 4th, Nov, 44, 2, Sat
 4th, Nov, 45, 2, Sun
