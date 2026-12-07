@@ -372,6 +372,9 @@ class VSSelPair_Spec extends Specification {
           'trailing blanks are ignored (DB2, SQL Server)', ['MySQL', 'SQLServer', 'DB2'], ['xmore:vs named group'])
       put("#83278: SQL Server's week expression on a DATE column fails pushed; the crosstab gets no data",
           ['SQLServer'], ['xmore:dt week by year'])
+      put('#78887 / #82382: in memory abc and ABC are one group (3); pushed the group follows the collation: abc ' +
+          "alone (2) on Oracle, PostgreSQL; abc, ABC and 'abc ' (4) on SQL Server", ['Oracle', 'PostgreSQL',
+          'SQLServer'], ['xmore:vs by count desc, top 2'])
 
       // nullMeasures: keys "nullm:<component>_<db>"
       map['nullm:chart_Derby'] = 'database rule: Derby returns the average of a DECIMAL(12,4) with scale 4, ' +
@@ -2318,6 +2321,15 @@ class VSSelPair_Spec extends Specification {
          ['v', 'Max']], 'average(v)=1122344.3273, max(v)=12345678.9999, min(v)=-2.5, sum(v)=12345787.5998'],
       'dec by value, sum': ['pairNumbers1_', 'decEq_', { VSDimensionRef d, String id -> }, null, [['v', 'Sum']],
          null],
+      // sorted by the count, descending, then the top 2 and Others: abc (2) first; the second place is a tie of
+      // the values of 1
+      'vs by count desc, top 2': ['pairStrings1_', 'vsEq_', { VSDimensionRef d, String id ->
+         d.setOrder(XConstants.SORT_VALUE_DESC)
+         d.setSortByColValue('Count(' + id + ')')
+         d.setRankingOptionValue(XCondition.TOP_N + '')
+         d.setRankingNValue('2')
+         d.setRankingColValue('Count(' + id + ')')
+         d.setGroupOthersValue('true') }, null, [['id', 'Count']], null],
    ]
 
    /**
@@ -2383,6 +2395,7 @@ class VSSelPair_Spec extends Specification {
                }
 
                return e.key == 'vs named group' ? xtabPoints(lens) :
+                  e.key.startsWith('vs by count') ? xtabExact(lens) :
                   e.key == 'dec sum, average' ? xtabMeasures(lens, id, v) : xtabExact(lens)
             }
             catch(Exception ex) {
