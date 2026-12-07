@@ -149,6 +149,15 @@ class ViewsheetTest {
    }
 
    /**
+    * Close the runtime viewsheet opened by initVS (its heartbeat stops), instead of keeping it until
+    * it expires. The instance can open another one with initVS afterwards.
+    */
+   def closeVS() {
+      viewsheetResource?.close(principal)
+      viewsheetResource = null
+   }
+
+   /**
     * execute vs
     * @param params
     * @param bks eg: ['Home', 'brush1', 'brush2', 'exclude1', 'zoom'] as String[]

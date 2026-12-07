@@ -1,5 +1,6 @@
 package inetsoft.test.viewsheet.cases
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import inetsoft.graph.data.DataSet
 import inetsoft.report.TableLens
 import inetsoft.report.composition.ChangedAssemblyList
@@ -43,18 +44,29 @@ import inetsoft.uql.asset.internal.AssetUtil
 import inetsoft.uql.erm.AttributeRef
 import inetsoft.uql.erm.DataRef
 import inetsoft.uql.erm.ExpressionRef
+import inetsoft.uql.schema.UserVariable
 import inetsoft.uql.schema.XSchema
 import inetsoft.uql.viewsheet.AssociatedSelectionVSAssembly
 import inetsoft.uql.viewsheet.CalculateRef
 import inetsoft.uql.viewsheet.CalendarVSAssembly
 import inetsoft.uql.viewsheet.ChartVSAssembly
+import inetsoft.uql.viewsheet.CheckBoxVSAssembly
+import inetsoft.uql.viewsheet.ComboBoxVSAssembly
 import inetsoft.uql.viewsheet.CompositeTimeInfo
 import inetsoft.uql.viewsheet.CrosstabVSAssembly
+import inetsoft.uql.viewsheet.InputVSAssembly
+import inetsoft.uql.viewsheet.ListBindingInfo
+import inetsoft.uql.viewsheet.ListInputVSAssembly
+import inetsoft.uql.viewsheet.NumericRangeVSAssembly
+import inetsoft.uql.viewsheet.RadioButtonVSAssembly
 import inetsoft.uql.viewsheet.SelectionListVSAssembly
 import inetsoft.uql.viewsheet.SelectionTreeVSAssembly
 import inetsoft.uql.viewsheet.SelectionValue
 import inetsoft.uql.viewsheet.SingleTimeInfo
+import inetsoft.uql.viewsheet.SliderVSAssembly
+import inetsoft.uql.viewsheet.SpinnerVSAssembly
 import inetsoft.uql.viewsheet.TableVSAssembly
+import inetsoft.uql.viewsheet.TextInputVSAssembly
 import inetsoft.uql.viewsheet.TimeInfo
 import inetsoft.uql.viewsheet.TimeSliderVSAssembly
 import inetsoft.uql.viewsheet.VSAggregateRef
@@ -65,19 +77,31 @@ import inetsoft.uql.viewsheet.graph.VSChartAggregateRef
 import inetsoft.uql.viewsheet.graph.VSChartDimensionRef
 import inetsoft.uql.viewsheet.graph.VSChartInfo
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo
+import inetsoft.uql.viewsheet.internal.CustomPeriods
+import inetsoft.uql.viewsheet.internal.DateComparisonInfo
+import inetsoft.uql.viewsheet.internal.DateComparisonInterval
+import inetsoft.uql.viewsheet.internal.DatePeriod
+import inetsoft.uql.viewsheet.internal.StandardPeriods
 import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.VSUtil
 import inetsoft.util.Tool
+import inetsoft.web.json.ThirdPartySupportModule
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent
 import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent
 import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent
 import inetsoft.web.viewsheet.event.chart.VSChartZoomEvent
+import org.mockito.Mockito
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationContext
 import org.springframework.test.context.ContextConfiguration
+import spock.lang.Shared
 import spock.lang.Specification
 
 import java.lang.reflect.Method
 import java.math.RoundingMode
+import java.text.ParsePosition
 import java.text.SimpleDateFormat
 
 /**
@@ -107,7 +131,9 @@ import java.text.SimpleDateFormat
  * (BRUSH_CHARTS). crosstabTotal compares crosstabs with totals, subtotals, Top N and Others (CROSSTABS).
  * selNumbers selects every item of selection lists on number columns (SEL_NUMBERS). nullMeasures aggregates a
  * measure with NULLs in charts and crosstabs (NULL_COMPONENTS, NULL_EXPECTED). exclude excludes chart points, one
- * at a time and two together (EXCLUDE_CHARTS).
+ * at a time and two together (EXCLUDE_CHARTS). inputVar sets worksheet variables from input components (combo box,
+ * radio button, check box, text input, slider, spinner) that the conditions of P and M compare with a column
+ * (INPUT_COLUMNS).
  */
 @ContextConfiguration(classes = [DatatestBaseConfiguration, IntegrationTestConfiguration, DatatestSpringDuplicateFixConfiguration], initializers = [ConfigurationContextInitializer])
 @SreeHome(
@@ -118,6 +144,8 @@ import java.text.SimpleDateFormat
    ]
 )
 class VSSelPair_Spec extends Specification {
+   @Autowired
+   ApplicationContext context
    private static final String ORG = '^host-org'
 
    /**
@@ -175,8 +203,8 @@ class VSSelPair_Spec extends Specification {
           'also matches the group abc', ['Informix'], ["group:'ABC'", "group:'abc'", "group:'abc '", "count:'1'"])
       String aggItem = '#82976: the item of an aggregated column is a double; an average with more digits does ' +
          'not equal the aggregate, so selecting it keeps no row'
-      put('#82976 (partly fixed): the pushed item of a sum above 2^53 is exact now; in memory the sum is the ' +
-          'double 5.404319552844595E16 and selecting that item keeps no row', all, ['big sum'])
+      // (the big sum of #82976, the in-memory item of a sum above 2^53, selects its row in community 9200552005:
+      // its entries were removed)
       put(aggItem, ['Oracle', 'MySQL'], ['big average', 'int average', 'dec average'])
       put(aggItem, ['DB2'], ['dec average'])
       // (the PostgreSQL query failures of #82976 are fixed in community 6ed9cd483b: their entries were removed)
@@ -189,24 +217,46 @@ class VSSelPair_Spec extends Specification {
       // the range runs in memory; #82974, the '' tick, fixed in community 6ed9cd483b)
 
       // chartDate: keys "chart:<chart>_<db>"
-      put('#82200: Week of Year pushed is the database\'s own week function (Oracle WW, PostgreSQL ISO week, ' +
-          'MySQL week()+1, SQL Server / DB2 week 53 at the end of December), in memory Sunday-based weeks',
-          ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'], ['chart:ts weekOfYear'])
+      // (#82200, Week of Year pushed with the database's own week function, agrees in community 9200552005: its
+      // entries were removed)
       put('database rule: DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in #76921, ' +
           'rejected); in memory the average is a double (ranked charts are computed in memory on DB2)', ['DB2'],
           ['year', 'quarter', 'month', 'week', 'day', 'hour', 'quarterOfYear', 'monthOfYear', 'weekOfYear',
            'dayOfMonth', 'dayOfWeek', 'hourOfDay'].collect { 'chart:ts ' + it } +
-          ['month', 'day', 'dayOfWeek'].collect { 'chart:dt ' + it })
+          ['month', 'week', 'day', 'dayOfWeek'].collect { 'chart:dt ' + it })
+      String dateWeek = '#83278: SQL Server\'s week expression subtracts a number from the date (date - datepart(dw) ' +
+         '+ 1), which SQL Server refuses for a DATE column: the pushed query fails'
+      put(dateWeek, ['SQLServer'], ['chart:dt week'])
+
+      // dateCompare: keys "dc:<table> <case>_<db>"
+      String two = 'two charts: week prev 1 to 03-01 after year prev 1 to 02-29'
+      String leak = '#83276: the first chart\'s date comparison stays on the shared worksheet table, so the second ' +
+         'chart bound to it has both (no 03-01 rows; also in memory on Informix); the charts on the mirror M are right'
+      put(leak, all - ['DB2', 'SQLServer'], ['dc:ts ' + two, 'dc:dt ' + two])
+      put(leak, ['SQLServer'], ['dc:ts ' + two])
+      put(dateWeek + ' (the comparison groups by Week(DT))', ['SQLServer'], ['dc:dt week prev 1 to 03-01',
+                                                                        'dc:dt ' + two])
+      String custom = '#83277: a custom period ends at 00:00 of its end day, the rest of the end day is left out ' +
+         '(12-31 23:59:59, 03-01 00:00:00.500 and 13:45:30)'
+      put(custom, all - 'DB2', ['dc:ts custom 12-31, 02-29..03-01'])
+      put(custom + '; on Oracle DATE has a time of day: 03-01 23:59:59 is left out', ['Oracle'],
+          ['dc:dt custom 12-31, 02-29..03-01'])
+      String db2Avg = 'database rule: DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as ' +
+         'in #76921, rejected); in memory the average is a double'
+      put(db2Avg, ['DB2'], ['month prev 1 excl 03-01', 'week prev 1 to 03-01', 'month prev 2 mtd 03-01',
+                            'month prev 2 same day 02-29'].collect { 'dc:ts ' + it } +
+          ['year prev 1 to 02-29', 'month prev 1 excl 03-01', 'week prev 1 to 03-01', 'month prev 2 mtd 03-01',
+           'year prev 1 ytd 03-01', 'month prev 2 same day 02-29', 'custom 12-31, 02-29..03-01'].collect {
+             'dc:dt ' + it })
+      put(custom + '; ' + db2Avg, ['DB2'], ['dc:ts custom 12-31, 02-29..03-01'])
+      put(leak + '; ' + db2Avg, ['DB2'], ['dc:ts ' + two, 'dc:dt ' + two])
 
       // brush: keys "brush:<chart> <point>_<db>" and "details:<chart> <point>_<db>", one per point that differs
       def brush = { String reason, List<String> dbs, String chart, List<String> points ->
          dbs.each { db -> points.each { pt -> ['brush:', 'details:'].each { map[it + chart + ' ' + pt + '_' + db] = reason } } }
       }
-      String weeks = "#82200: Week of Year pushed is the database's own week function, so the points and the " +
-         'brushed rows differ from the Sunday-based weeks in memory'
-      brush(weeks, ['MySQL', 'SQLServer', 'DB2'], 'ts weekOfYear', ['1', '53'])
-      brush(weeks, ['Oracle'], 'ts weekOfYear', ['1', '9', '10', '53'])
-      brush(weeks, ['PostgreSQL'], 'ts weekOfYear', ['1', '52', '53'])
+      // (#82200, Week of Year points and rows by the database's own week function, agrees in community
+      // 9200552005: its entries were removed, here and in exclude)
       // (#83008, DB2 decimal points brushed with a margin of 0.0001, and #83007, PostgreSQL whole-number points,
       // are fixed in community 6ed9cd483b: their entries were removed)
       // named groups G = abc, '' and H = ABC, abd (#83009, the empty member pushed as is null, fixed)
@@ -236,15 +286,9 @@ class VSSelPair_Spec extends Specification {
       num('#83055 (fixed on PostgreSQL, not on DB2): the Float value on a REAL SQL expression column is bound as ' +
           'a Float, DB2 compares the REAL as a DOUBLE and 0.1 and the like do not match (bound as a string ' +
           'before #83026, it matched)', 'DB2', 'rl', ['-0.1', '0.1', '0.15', '0.3333333', '2.718'])
-      String merged = '#83027: above 2^53 the list shows 2^53 and 2^53+1 as one item, pushed and in memory keep ' +
-         'different ones'
-      num(merged + ' (Oracle NUMBER(19))', 'Oracle', 'big', ['9007199254740992', '9007199254740993'])
-      num(merged + ' (PostgreSQL BIGINT expression, as on Oracle)', 'PostgreSQL', 'big',
-          ['9007199254740992', '9007199254740993'])
+      // (#83027, 2^53 and 2^53+1 shown as one item, is fixed in community 9200552005: its entries were removed)
 
       // exclude: keys "exclude:<chart> <point or p1 + p2>_<db>"
-      put(weeks.replace('brushed rows', 'rows left'), ['Oracle', 'MySQL', 'PostgreSQL', 'SQLServer', 'DB2'],
-          ['1', '9', '10', 'null', 'null + 9'].collect { 'exclude:ts weekOfYear ' + it })
       put('#78887 / database rule: abc and ABC are one point where strings are compared ignoring case (in memory; ' +
           'pushed on MySQL, SQL Server), so excluding abc also removes ABC and there is no ABC point', all,
           ["exclude:vs 'abc'", "exclude:vs 'ABC'"])
@@ -270,7 +314,80 @@ class VSSelPair_Spec extends Specification {
       put('SQL Server ignores case and trailing blanks in = (database rule)', ['SQLServer'], ['mixed:vs abc'])
       put('split: VS = abc in SQL (' + cs + ', and trailing blanks on Derby, DB2), E = abc in memory; the rows ' +
           'are those both keep', ['Oracle', 'PostgreSQL', 'Derby', 'DB2'], ['mixed:both abc'])
+
+      // inputVar: keys "in:<component> <column> <value>_<db>"
+      String ms = '#83267: the list model writes a timestamp without milliseconds, the picked .500 item becomes ' +
+         'the .000 one'
+      put(ms, all, ['in:combo ts 2020-03-01 00:00:00.500', 'in:radio ts 2020-03-01 00:00:00.500',
+                    'in:check ts [2020-03-01 00:00:00.500]'])
+      String big = '#83268: the browser holds the long item as a double'
+      String first = big + '; the rounded value is not an item, so the first item is selected'
+      put(big + ' (2^53)', all, ['in:combo big 9007199254740993', 'in:radio big 9007199254740993',
+                                 'in:check big [9007199254740993]'])
+      put(first, all, ['in:combo big 9007199254740995', 'in:radio big 9007199254740995',
+                       'in:combo big 9223372036854775807', 'in:radio big 9223372036854775807'])
+      put(big + '; the rounded value is not an item and is dropped', all, ['in:check big [-9007199254740993, 0]'])
+      String text = '#83269: the Text Input gives a String; in memory it is compared with the long values as a double'
+      put(text, all, ["in:text big '9007199254740993'"])
+      put(text, all - 'Oracle', ["in:text big '9007199254740992'"])
+      put("#83269: the Text Input gives a String; pushed 'abc' matches 0, in memory nothing", all,
+          ["in:text dec 'abc'"])
+      put('database rule: SQL Server compares a DATETIME column with the parameter as datetime2, where the stored ' +
+          '.997 is .9966667', ['SQLServer'], ['in:combo ts 2020-02-29 23:59:59.997', 'in:radio ts 2020-02-29 23:59:59.997',
+                                              "in:text ts '2020-02-29 23:59:59.997'"])
       return map
+   }
+
+   /** the viewsheet tests of the running case, closed after it (cleanup) */
+   private final List<ViewsheetTest> opened = []
+
+   /**
+    * A ViewsheetTest whose runtime viewsheet is closed when the case ends: kept open (with its heartbeat) it would
+    * only expire after 30 minutes, and the whole spec would not fit the heap of one JVM.
+    */
+   private ViewsheetTest viewsheetTest(String assetId, String caseName) {
+      ViewsheetTest vt = new ViewsheetTest(assetId, caseName)
+      opened << vt
+      return vt
+   }
+
+   def cleanup() {
+      opened.each { it.closeVS() }
+      recordingMocks(context).each { Mockito.clearInvocations(it) }
+   }
+
+   /** the beans of the test context that are mocks recording their invocations, found once */
+   @Shared
+   private List<Object> recording = null
+
+   /**
+    * The mocks of the test configuration that record their invocations (not stub-only), e.g. securityEngine of the
+    * product's test configuration: it is called on every permission check, about 150000 times in one case on one
+    * database, and kept every call until the heap was full. cleanup() clears the calls after each case; the stubs
+    * stay, and nothing verifies these calls.
+    */
+   private List<Object> recordingMocks(ApplicationContext context) {
+      if(recording == null) {
+         // singletons only, without creating lazy or prototype beans
+         Map<String, Object> mocks = context.getBeansOfType(Object, false, false).findAll {
+            Mockito.mockingDetails(it.value).isMock() &&
+               !Mockito.mockingDetails(it.value).getMockCreationSettings().isStubOnly()
+         }
+         println 'Mocks whose invocations are cleared after each case: ' + mocks.keySet().sort()
+         recording = mocks.values().toList()
+      }
+
+      return recording
+   }
+
+   /**
+    * Open the viewsheet of vt (vt.asset_id) again, closing the one vt had open: a case opens a viewsheet many times
+    * (once per table, or again to clear a selection); the replaced ones are closed instead of waiting to be recycled.
+    * A sandbox taken before is not used afterwards.
+    */
+   private static void open(ViewsheetTest vt) {
+      vt.closeVS()
+      vt.initVS(null)
    }
 
    def setupSpec() {
@@ -279,7 +396,7 @@ class VSSelPair_Spec extends Specification {
 
    def 'selNull_#db' () {
       String name = 'vsSelNull_' + db
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'selNull_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^' + name, 'selNull_' + db)
       vt.ensurePrincipal()
       build(vt, 'pairStrings1_' + db, 'vsEq_' + db, name) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
          addListAndTree(vs, t, c)
@@ -289,7 +406,7 @@ class VSSelPair_Spec extends Specification {
 
       ['list', 'tree'].each { kind ->
          String sel = kind == 'list' ? 'SL' : 'ST'
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          Map<String, SelectionValue> pItems = items(box, sel + 'P')
          Map<String, SelectionValue> mItems = items(box, sel + 'M')
@@ -298,7 +415,7 @@ class VSSelPair_Spec extends Specification {
          List<String> keys = ((pItems.keySet() as List<String>) + (mItems.keySet() as List<String>)).unique()
 
          keys.each { String key ->
-            vt.initVS(null)
+            open(vt)
             String a = 'no item'
             String b = 'no item'
 
@@ -416,7 +533,7 @@ class VSSelPair_Spec extends Specification {
                                               (TimeInfo.NUMBER): 'number']
 
    def 'rangeDates_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsRangeDates_' + db, 'rangeDates_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsRangeDates_' + db, 'rangeDates_' + db)
       List<String> problems = ranges(vt, db, RANGES)
 
       expect:
@@ -428,7 +545,7 @@ class VSSelPair_Spec extends Specification {
    }
 
    def 'rangeNumbers_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsRangeNumbers_' + db, 'rangeNumbers_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsRangeNumbers_' + db, 'rangeNumbers_' + db)
       List<String> problems = ranges(vt, db, NUMBER_RANGES)
 
       expect:
@@ -471,7 +588,7 @@ class VSSelPair_Spec extends Specification {
 
          ranges.each { List r ->
             String label = col + ' ' + UNITS[unit] + ' ' + r[3] + (incl ? '..' : '->') + r[4]
-            vt.initVS(null)
+            open(vt)
             ViewsheetSandbox box = sandbox(vt)
             List<String> errs = ['P', 'M'].collect { t ->
                slide(vt, box, 'RS' + t, r[3], r[4], unit == TimeInfo.NUMBER)
@@ -519,7 +636,7 @@ class VSSelPair_Spec extends Specification {
    ]
 
    def 'calendar_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsCalendarTs_' + db, 'calendar_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsCalendarTs_' + db, 'calendar_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -547,7 +664,7 @@ class VSSelPair_Spec extends Specification {
             String label = col + ' ' + r[0] + ' ' + r[2].join(',')
             boolean dual = r[1]
             List<String> dates = r[2]
-            vt.initVS(null)
+            open(vt)
 
             ['P', 'M'].each { t ->
                def event = ImmutableCalendarSelectionEvent.builder()
@@ -597,7 +714,7 @@ class VSSelPair_Spec extends Specification {
    ].collectMany { r -> ['Sum', 'Average'].collect { r + [it] } }
 
    def 'selAgg_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsSelAggStr_' + db, 'selAgg_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsSelAggStr_' + db, 'selAgg_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -666,7 +783,7 @@ class VSSelPair_Spec extends Specification {
 
    def 'compositeSlider_#db' () {
       String name = 'vsCompositeSlider_' + db
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'compositeSlider_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^' + name, 'compositeSlider_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -681,7 +798,7 @@ class VSSelPair_Spec extends Specification {
          vs.addAssembly(slider)
       }
 
-      vt.initVS(null)
+      open(vt)
       ViewsheetSandbox box = sandbox(vt)
       box.resetAll(new ChangedAssemblyList())
       Map<String, List<SelectionValue>> ticks = ['P', 'M'].collectEntries { t ->
@@ -697,7 +814,7 @@ class VSSelPair_Spec extends Specification {
          int last = r[0] == r[1] ? first + 1 : ticks.P.findIndexOf { product(it) == r[1] }
          String expected = first < 0 || last <= first ? null :
             idList(ticks.P[first..last].collect { product(it) })
-         vt.initVS(null)
+         open(vt)
          List<String> got = ['P', 'M'].collect { t ->
             int s = ticks[t].findIndexOf { product(it) == r[0] }
             int e = r[0] == r[1] ? s + 1 : ticks[t].findIndexOf { product(it) == r[1] }
@@ -761,7 +878,7 @@ class VSSelPair_Spec extends Specification {
 
    def 'mixedMerge_#db' () {
       String name = 'vsMixedMerge_' + db
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'mixedMerge_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^' + name, 'mixedMerge_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -779,12 +896,12 @@ class VSSelPair_Spec extends Specification {
 
       MIXED.each { List r ->
          String label = r[0]
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          Map<String, Map<String, SelectionValue>> all = ['SVP', 'SEP', 'SVM', 'SEM'].collectEntries {
             [(it): items(box, it)]
          }
-         vt.initVS(null)
+         open(vt)
 
          // a side without one of the items is not selected
          List<String> missing = ['P', 'M'].collect { t ->
@@ -861,6 +978,8 @@ class VSSelPair_Spec extends Specification {
       'ts month top 4': ['ts', XConstants.MONTH_DATE_GROUP, [XCondition.TOP_N, 4, false], '1999-12-01 00:00|1|9|9, 2020-02-01 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, null|14|259|18.5'],
       'ts month bottom 2 others': ['ts', XConstants.MONTH_DATE_GROUP, [XCondition.BOTTOM_N, 2, true], '1999-12-01 00:00|1|9|9, 2019-12-01 00:00|1|7|7, Others|23|309|13.435'],
       'dt month': ['dt', XConstants.MONTH_DATE_GROUP, null, '1999-12-01 00:00|1|7|7, 2019-12-01 00:00|1|5|5, 2020-02-01 00:00|5|23|4.6, 2020-03-01 00:00|2|14|7, 2020-12-01 00:00|1|11|11, 2021-01-01 00:00|1|6|6, null|14|259|18.5'],
+      // Week on a DATE column: SQL Server's week expression subtracts a number from the date
+      'dt week': ['dt', XConstants.WEEK_DATE_GROUP, null, '1999-12-26 00:00|1|7|7, 2019-12-29 00:00|1|5|5, 2020-02-23 00:00|5|23|4.6, 2020-03-01 00:00|2|14|7, 2020-12-27 00:00|2|17|8.5, null|14|259|18.5'],
       'dt day': ['dt', XConstants.DAY_DATE_GROUP, null, '1999-12-31 00:00|1|7|7, 2019-12-31 00:00|1|5|5, 2020-02-28 00:00|1|8|8, 2020-02-29 00:00|4|15|3.75, 2020-03-01 00:00|2|14|7, 2020-12-31 00:00|1|11|11, 2021-01-01 00:00|1|6|6, null|14|259|18.5'],
       'dt dayOfWeek': ['dt', XConstants.DAY_OF_WEEK_DATE_GROUP, null, '1|2|14|7, 3|1|5|5, 5|1|11|11, 6|3|21|7, 7|4|15|3.75, null|14|259|18.5'],
       'int all': ['int', null, null, '5|2147483860|429496772'],
@@ -871,7 +990,7 @@ class VSSelPair_Spec extends Specification {
                                                   int: ['pairNumbers1_', 'intEq_', [4, 5, 6, 8, 11]]]
 
    def 'chartDate_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsChartDateTs_' + db, 'chartDate_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsChartDateTs_' + db, 'chartDate_' + db)
       vt.ensurePrincipal()
       // the expected week of year, week and day of week of CHARTS count from Sunday
       assert Tool.getFirstDayOfWeek() == Calendar.SUNDAY: 'CHARTS expects weeks that start on Sunday (week.start ' +
@@ -889,7 +1008,7 @@ class VSSelPair_Spec extends Specification {
             charts.eachWithIndex { e, i -> addChart(vs, 'C' + i + t, t, c, id, e.value) }
          }
 
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          charts.eachWithIndex { e, i ->
             List<String> got = ['P', 'M'].collect { t ->
@@ -924,6 +1043,210 @@ class VSSelPair_Spec extends Specification {
 
       where:
       db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Date comparisons (vsDateCompare): name -> [table (CHART_TABLES), periods, interval [level, context level,
+    * granularity], expected rows]. Periods: [date level, previous count, end day, inclusive] for standard periods
+    * (the end day fixed, not today), a list of [start, end] days for custom ones. The comparison shows the values
+    * (no change). Each chart is Count, Sum and Average of PRODUCT_ID by the date at day level, which the comparison
+    * regroups; its conditions (a BETWEEN per period, ANDed with the interval's) go to the bound table's pre
+    * conditions. The data is that of CHARTS (TS and DT of RANGES).
+    */
+   static final Map<String, List> DC_CHARTS = [
+      'year prev 1 to 02-29': [[XConstants.YEAR_DATE_GROUP, 1, '2020-02-29', true],
+                               [DateComparisonInfo.ALL, null, DateComparisonInfo.MONTH]],
+      'year prev 1 to 02-28': [[XConstants.YEAR_DATE_GROUP, 1, '2020-02-28', true],
+                               [DateComparisonInfo.ALL, null, DateComparisonInfo.MONTH]],
+      'month prev 1 excl 03-01': [[XConstants.MONTH_DATE_GROUP, 1, '2020-03-01', false],
+                                  [DateComparisonInfo.ALL, null, DateComparisonInfo.DAY]],
+      'week prev 1 to 03-01': [[XConstants.WEEK_DATE_GROUP, 1, '2020-03-01', true],
+                               [DateComparisonInfo.ALL, null, DateComparisonInfo.DAY]],
+      'month prev 2 mtd 03-01': [[XConstants.MONTH_DATE_GROUP, 2, '2020-03-01', true],
+                                 [DateComparisonInfo.MONTH_TO_DATE, XConstants.MONTH_DATE_GROUP,
+                                  DateComparisonInfo.DAY]],
+      'year prev 1 ytd 03-01': [[XConstants.YEAR_DATE_GROUP, 1, '2020-03-01', true],
+                                [DateComparisonInfo.YEAR_TO_DATE, XConstants.YEAR_DATE_GROUP,
+                                 DateComparisonInfo.MONTH]],
+      'month prev 2 same day 02-29': [[XConstants.MONTH_DATE_GROUP, 2, '2020-02-29', true],
+                                      [DateComparisonInfo.SAME_DAY, XConstants.MONTH_DATE_GROUP,
+                                       DateComparisonInfo.DAY]],
+      'custom 12-31, 02-29..03-01': [[['2019-12-31', '2019-12-31'], ['2020-02-29', '2020-03-01']],
+                                     [DateComparisonInfo.ALL, null, DateComparisonInfo.DAY]],
+   ]
+
+   /**
+    * Cases of more than one chart on the same table: name -> the DC_CHARTS of its charts, in order; the last one is
+    * judged. Each other case is one chart alone in its viewsheet.
+    */
+   static final Map<String, List<String>> DC_SHARED = [
+      'two charts: week prev 1 to 03-01 after year prev 1 to 02-29': ['year prev 1 to 02-29', 'week prev 1 to 03-01'],
+   ]
+
+   def 'dateCompare_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsDateCompareTs_' + db, 'dateCompare_' + db)
+      vt.ensurePrincipal()
+      assert Tool.getFirstDayOfWeek() == Calendar.SUNDAY: 'DC_CHARTS expects weeks that start on Sunday ' +
+         '(week.start unset), the first day of week is ' + Tool.getFirstDayOfWeek()
+      List<String> lines = []
+      List<String> problems = []
+      Map<String, List<String>> cases = DC_CHARTS.collectEntries { [(it.key): [it.key]] } + DC_SHARED
+
+      ['ts', 'dt'].each { String tkey ->
+         List src = CHART_TABLES[tkey]
+
+         cases.eachWithIndex { e, n ->
+            String name = 'vsDateCompare' + tkey.capitalize() + n + '_' + db
+            vt.asset_id = '1^128^__NULL__^' + name
+            build(vt, src[0] + db, src[1] + db, name, src[2], null) {
+               Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+               String id = cols.getAttribute(0).getName()
+               e.value.eachWithIndex { String chart, int i ->
+                  List spec = DC_CHARTS[chart]
+                  addChart(vs, 'C' + i + t, t, c, id, [tkey, XConstants.DAY_DATE_GROUP, null])
+                  ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) vs.getAssembly('C' + i + t).getVSAssemblyInfo()
+                  info.setDateComparisonEnabled(true)
+                  info.setDateComparisonInfo(dateComparison(spec[0], spec[1]))
+               }
+            }
+
+            open(vt)
+            ViewsheetSandbox box = sandbox(vt)
+            // every chart's data, as the viewer gets them; the last chart is judged
+            List<String> got = []
+            e.value.eachWithIndex { String chart, int i ->
+               got = ['P', 'M'].collect { t ->
+                  try {
+                     return chartRows((DataSet) box.getData('C' + i + t))
+                  }
+                  catch(Exception ex) {
+                     return error(ex)
+                  }
+               }
+            }
+
+            String last = 'C' + (e.value.size() - 1)
+            String path = chartPath(box, last + 'P')
+
+            if(chartPath(box, last + 'M') != 'memory') {
+               problems << tkey + ' ' + e.key + ': M is not computed in memory (' + chartPath(box, last + 'M') + ')'
+            }
+
+            lines << judge(String.format('%-3s %-28s %-8s', tkey, e.key, path), 'dc:' + tkey + ' ' + e.key + '_' + db,
+                           got[0], got[1], DC_EXPECTED[tkey + ' ' + e.value[-1]], problems)
+            lines << '    conditions ' + conditionText(box.getDateComparisonConditions(last + 'P'))
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['dc:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Expected rows of DC_CHARTS by "&lt;table&gt; &lt;chart&gt;", derived from the data (the rows as chartRows()
+    * writes them).
+    */
+   static final Map<String, String> DC_EXPECTED = [
+      // (month of year, year): Feb 2020 10, 1-4; Dec 2019 7
+      'ts year prev 1 to 02-29': '12|2019-01-01 00:00|1|7|7, 2|2020-01-01 00:00|5|20|4',
+      'ts year prev 1 to 02-28': '12|2019-01-01 00:00|1|7|7, 2|2020-01-01 00:00|1|10|10',
+      // (day of month, month)
+      'ts month prev 1 excl 03-01': '28|2020-02-01 00:00|1|10|10, 29|2020-02-01 00:00|4|10|2.5',
+      // (day of week, week): Sunday 03-01 5, 6, 11
+      'ts week prev 1 to 03-01': '1|2020-03-01 00:00|3|22|7.333, 6|2020-02-23 00:00|1|10|10, 7|2020-02-23 00:00|4|10|2.5',
+      // the interval is not inclusive: to date is the day before the end day, the 29th of each month
+      'ts month prev 2 mtd 03-01': '1|2020-03-01 00:00|3|22|7.333, 28|2020-02-01 00:00|1|10|10, 29|2020-02-01 00:00|4|10|2.5',
+      // 2020-01-01 .. 02-29 and 2019-01-01 .. 02-28
+      'ts year prev 1 ytd 03-01': '2|2020-01-01 00:00|5|20|4',
+      'ts month prev 2 same day 02-29': '2020-02-29 00:00|4|10|2.5',
+      // (day of the periods, the periods' days as the label; period): every row of the chosen days
+      'ts custom 12-31, 02-29..03-01': '2019-12-31/2020-02-29|2019|1|7|7, 2019-12-31/2020-02-29|2020|4|10|2.5, 2020-03-01|2020|3|22|7.333',
+      'dt year prev 1 to 02-29': '12|2019-01-01 00:00|1|5|5, 2|2020-01-01 00:00|5|23|4.6',
+      'dt year prev 1 to 02-28': '12|2019-01-01 00:00|1|5|5, 2|2020-01-01 00:00|1|8|8',
+      'dt month prev 1 excl 03-01': '28|2020-02-01 00:00|1|8|8, 29|2020-02-01 00:00|4|15|3.75',
+      'dt week prev 1 to 03-01': '1|2020-03-01 00:00|2|14|7, 6|2020-02-23 00:00|1|8|8, 7|2020-02-23 00:00|4|15|3.75',
+      'dt month prev 2 mtd 03-01': '1|2020-03-01 00:00|2|14|7, 28|2020-02-01 00:00|1|8|8, 29|2020-02-01 00:00|4|15|3.75',
+      'dt year prev 1 ytd 03-01': '2|2020-01-01 00:00|5|23|4.6',
+      'dt month prev 2 same day 02-29': '2020-02-29 00:00|4|15|3.75',
+      'dt custom 12-31, 02-29..03-01': '2019-12-31/2020-02-29|2019|1|5|5, 2019-12-31/2020-02-29|2020|4|15|3.75, 2020-03-01|2020|2|14|7',
+   ]
+
+   /**
+    * a condition list as text, dates as yyyy-MM-dd HH:mm:ss.SSS
+    */
+   private static String conditionText(ConditionList conds) {
+      if(conds == null) {
+         return 'none'
+      }
+
+      SimpleDateFormat fmt = new SimpleDateFormat('yyyy-MM-dd HH:mm:ss.SSS')
+      return (0..<conds.getSize()).collect { i ->
+         def item = conds.getItem(i)
+
+         if(item instanceof JunctionOperator) {
+            return ((JunctionOperator) item).getJunction() == JunctionOperator.OR ? 'or' : 'and'
+         }
+
+         XCondition cond = ((ConditionItem) item).getXCondition()
+         List vals = cond instanceof AssetCondition ? (0..<((AssetCondition) cond).getValueCount()).collect {
+            Object v = ((AssetCondition) cond).getValue(it)
+            v instanceof Date ? fmt.format((Date) v) : String.valueOf(v)
+         } : []
+         return '(' + ((ConditionItem) item).getLevel() + ') ' + vals.join(' .. ')
+      }.join(' ')
+   }
+
+   /**
+    * a date comparison: periods and interval as DC_CHARTS has them; a standard interval ends on the periods' end day
+    */
+   private static DateComparisonInfo dateComparison(List periods, List interval) {
+      DateComparisonInfo dc = new DateComparisonInfo()
+
+      if(periods[0] instanceof List) {
+         CustomPeriods custom = new CustomPeriods()
+         // as the dialog sets them: the days as text
+         custom.setDatePeriods(periods.collect { List p ->
+            DatePeriod period = new DatePeriod()
+            period.setStartValue(p[0] as String)
+            period.setEndValue(p[1] as String)
+            return period
+         })
+         dc.setDateComparisonPeriods(custom)
+      }
+      else {
+         StandardPeriods standard = new StandardPeriods()
+         // as the dialog sets them: the design values (the runtime ones are evaluated again from these)
+         standard.setDateLevelValue(periods[0] as String)
+         standard.setPreCountValue(periods[1] as String)
+         standard.setToDayAsEndDay(false)
+         standard.setEndDateValue(periods[2] as String)
+         standard.setToDate(false)
+         standard.setInclusive(periods[3] as boolean)
+         dc.setDateComparisonPeriods(standard)
+      }
+
+      DateComparisonInterval dci = new DateComparisonInterval()
+      dci.setLevelValue(interval[0] as String)
+      dci.setGranularityValue(interval[2] as String)
+
+      if(interval[1] != null) {
+         dci.setContextLevelValue(interval[1] as String)
+         dci.setEndDayAsToDate(true)
+      }
+
+      dc.setDateComparisonInterval(dci)
+      dc.setComparisonOption(DateComparisonInfo.VALUE)
+      return dc
    }
 
    /**
@@ -984,7 +1307,12 @@ class VSSelPair_Spec extends Specification {
                v = new BigDecimal(v.toString()).setScale(3, RoundingMode.HALF_UP)
             }
 
-            return v instanceof Number ? number(v) : v
+            if(v instanceof Number) {
+               return number(v)
+            }
+
+            // a label of several lines (the days of custom periods) on one line
+            return v == null ? v : v.toString().replace('\n', '/')
          }.join('|')
       }
 
@@ -1069,7 +1397,7 @@ class VSSelPair_Spec extends Specification {
                                                     'pairNumbers2_': 'Rl', 'pairStrings1_': 'Vs']
 
    def 'brush_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsBrush_' + db, 'brush_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsBrush_' + db, 'brush_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -1095,7 +1423,7 @@ class VSSelPair_Spec extends Specification {
             vs.addAssembly(assembly)
          }
 
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          Map<String, List<String>> points = ['P', 'M'].collectEntries { t ->
             DataSet data = (DataSet) box.getData('C' + t)
@@ -1111,7 +1439,7 @@ class VSSelPair_Spec extends Specification {
             }
 
             // brush: the rows of the table on the same worksheet table
-            vt.initVS(null)
+            open(vt)
             List<String> brushed = ['P', 'M'].collect { t ->
                if(selected(t) == null) {
                   return 'no point'
@@ -1136,7 +1464,7 @@ class VSSelPair_Spec extends Specification {
                            'brush:' + chart + ' ' + point + '_' + db, a, b, spec[3][point], problems)
 
             // Show Details of the point
-            vt.initVS(null)
+            open(vt)
             List<String> details = ['P', 'M'].collect { t ->
                if(selected(t) == null) {
                   return 'no point'
@@ -1208,7 +1536,7 @@ class VSSelPair_Spec extends Specification {
    ]
 
    def 'exclude_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsExclude_' + db, 'exclude_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsExclude_' + db, 'exclude_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -1242,7 +1570,7 @@ class VSSelPair_Spec extends Specification {
             vs.addAssembly(assembly)
          }
 
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          String measure = ((ChartVSAssembly) box.getViewsheet().getAssembly('CP')).getVSChartInfo().getYField(0)
             .getFullName()
@@ -1252,7 +1580,7 @@ class VSSelPair_Spec extends Specification {
 
          excludes.each { List<String> pts ->
             String label = pts.join(' + ')
-            vt.initVS(null)
+            open(vt)
             List<String> result = ['P', 'M'].collect { t ->
                try {
                   for(String point : pts) {
@@ -1450,7 +1778,7 @@ class VSSelPair_Spec extends Specification {
 
    def 'crosstabTotal_#db' () {
       String name = 'vsCrosstabTotal_' + db
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'crosstabTotal_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^' + name, 'crosstabTotal_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -1491,7 +1819,7 @@ class VSSelPair_Spec extends Specification {
          }
       }
 
-      vt.initVS(null)
+      open(vt)
       ViewsheetSandbox box = sandbox(vt)
 
       CROSSTABS.eachWithIndex { e, i ->
@@ -1536,7 +1864,7 @@ class VSSelPair_Spec extends Specification {
          }
       }
 
-      vt.initVS(null)
+      open(vt)
       box = sandbox(vt)
 
       CROSSTAB_YEARS.eachWithIndex { e, i ->
@@ -1656,7 +1984,7 @@ class VSSelPair_Spec extends Specification {
    ]
 
    def 'selNumbers_#db' () {
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^vsSelNumbers_' + db, 'selNumbers_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsSelNumbers_' + db, 'selNumbers_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -1673,7 +2001,7 @@ class VSSelPair_Spec extends Specification {
          spec[2].eachWithIndex { v, i -> byValue.computeIfAbsent(number(v as String)) { [] } << i + 1 }
          byValue['null'] = (12..25).toList()
 
-         vt.initVS(null)
+         open(vt)
          ViewsheetSandbox box = sandbox(vt)
          Map<String, Map<String, SelectionValue>> items = ['P', 'M'].collectEntries { t ->
             Map<String, SelectionValue> map = new LinkedHashMap<>()
@@ -1684,7 +2012,7 @@ class VSSelPair_Spec extends Specification {
          lines << col + ' items M: ' + items.M.keySet().join(', ')
 
          ((items.P.keySet() as List<String>) + (items.M.keySet() as List<String>)).unique().each { String key ->
-            vt.initVS(null)
+            open(vt)
             ['P', 'M'].each { t ->
                if(items[t][key]) {
                   select(vt, 'SL' + t, items[t][key])
@@ -1758,7 +2086,7 @@ class VSSelPair_Spec extends Specification {
 
    def 'nullMeasures_#db' () {
       String name = 'vsNullMeasures_' + db
-      ViewsheetTest vt = new ViewsheetTest('1^128^__NULL__^' + name, 'nullMeasures_' + db)
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^' + name, 'nullMeasures_' + db)
       vt.ensurePrincipal()
       List<String> lines = []
       List<String> problems = []
@@ -1816,7 +2144,7 @@ class VSSelPair_Spec extends Specification {
          }
       }
 
-      vt.initVS(null)
+      open(vt)
       ViewsheetSandbox box = sandbox(vt)
 
       NULL_COMPONENTS.eachWithIndex { e, i ->
@@ -1900,6 +2228,300 @@ class VSSelPair_Spec extends Specification {
    }
 
    /**
+    * Input components as variables (vsInputVar): column -> [sheet, table, the values of products 1-11 (ws_pair_gen.py;
+    * NULL for 12-25; DT by its day: on Oracle the DATE keeps a time of day, but the column has the type date and
+    * both sides compare days), components]. Each component
+    * drives its own variable v&lt;Comp&gt;, which the pre condition of its two tables P_&lt;comp&gt; (pushed) and
+    * M_&lt;comp&gt; (in memory) compares with the column (= ; one of for the check box). A component is
+    * [name, values], the values are what a user picks or types: 'items' for every item of a list bound to the
+    * column (each sent back as the browser has it, see browser()), check
+    * box selections as lists of item indexes, texts, slider / spinner numbers ([min, max, increment] first).
+    */
+   static final Map<String, List> INPUT_COLUMNS = [
+      dec: ['pairNumbers1_', 'decEq_', SEL_NUMBERS.dec[2], [
+         ['combo', 'items'], ['radio', 'items'], ['check', [[0], [0, 2], []]],
+         ['text', ['2.5', '2.50', '1', '-0.0001', 'abc']],
+         ['slider', [-3, 3, 0.5], [2.5, -2.5, 0, 100]], ['spinner', [-3, 3, 0.1], [0.1, 2.5]]]],
+      big: ['pairNumbers2_', 'bigEq_', SEL_NUMBERS.big[2], [
+         ['combo', 'items'], ['radio', 'items'], ['check', [[2], [0, 2], [6], []]],
+         ['text', ['9007199254740993', '9007199254740992', '1']],
+         ['slider', [-2, 2, 1], [1, -1, 0]], ['spinner', [-2, 2, 1], [1]]]],
+      dt: ['pairDates1_', 'dtEq_', ['2020-02-29', '2020-02-29', '2020-02-29', '2020-03-01', '2019-12-31',
+                                    '2021-01-01', '1999-12-31', '2020-02-28', '2020-02-29', '2020-03-01',
+                                    '2020-12-31'], [
+         ['combo', 'items'], ['radio', 'items'], ['check', [[0], [0, 1], []]],
+         ['text', ['2020-02-29', '2020-02-29 00:00:00', '2020-03-01']]]],
+      ts: ['pairDates1_', 'tsEq_', ['2020-02-29 00:00:00', '2020-02-29 00:00:00', '2020-02-29 13:45:30',
+                                    '2020-02-29 23:59:59.997', '2020-03-01 00:00:00', '2020-03-01 00:00:00.500',
+                                    '2019-12-31 23:59:59', '2021-01-01 12:00:00', '1999-12-31 23:59:59',
+                                    '2020-02-28 12:00:00', '2020-03-01 13:45:30'], [
+         ['combo', 'items'], ['radio', 'items'], ['check', [[0], [0, 1], [7], []]],
+         ['text', ['2020-02-29 00:00:00', '2020-02-29 23:59:59.997', '2020-02-29']]]],
+   ]
+
+   def 'inputVar_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsInputVar_' + db, 'inputVar_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      INPUT_COLUMNS.each { String col, List spec ->
+         String name = 'vsInputVar' + col.capitalize() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         List<List> comps = spec[3]
+         boolean date = col in ['dt', 'ts']
+         buildInputs(vt, spec[0] + db, spec[1] + db, name, comps)
+
+         // the products of each value of the column, keyed by inputKey()
+         Map<String, List<Integer>> byValue = [:]
+         spec[2].eachWithIndex { v, i ->
+            byValue.computeIfAbsent(inputKey(v, date)) { [] } << i + 1
+         }
+
+         open(vt)
+         ViewsheetSandbox box = sandbox(vt)
+         box.resetAll(new ChangedAssemblyList())
+         Object[] items = ((ListInputVSAssembly) box.getViewsheet().getAssembly('combo')).getValues() ?: new Object[0]
+         lines << col + ' items: ' + items.collect { it == null ? 'null' : it.getClass().getSimpleName() + ' ' +
+            inputKey(it, date) }.join(', ')
+
+         comps.each { List comp ->
+            String c = comp[0]
+            List<List> picks = []   // [label, value sent, expected products or null]
+
+            if(comp[1] == 'items') {
+               items.each { item ->
+                  List<Integer> want = byValue[inputKey(item, date)]
+                  // the item of NULL values is '' (ComboBoxVSAssemblyInfo.validate)
+                  picks << [item == '' ? "''" : inputKey(item, date), browser(item), want == null ? null : idList(want)]
+               }
+            }
+            else if(c == 'check') {
+               comp[1].each { List<Integer> idx ->
+                  List<Integer> want = idx.collectMany { byValue[inputKey(items[it], date)] ?: [] }
+                  picks << ['[' + idx.collect { inputKey(items[it], date) }.join(', ') + ']',
+                            idx.collect { browser(items[it]) }, idx ? idList(want) : null]
+               }
+            }
+            else if(c == 'text') {
+               comp[1].each { String text ->
+                  List<Integer> want = byValue[inputKey(text, date)]
+                  picks << ["'" + text + "'", text, date || text ==~ /-?[0-9.]+/ ? idList(want ?: []) : null]
+               }
+            }
+            else {
+               comp[2].each { Number n ->
+                  List bounds = comp[1]
+                  Number v = Math.max(bounds[0] as double, Math.min(bounds[1] as double, n as double))
+                  List<Integer> want = byValue[inputKey(v, false)]
+                  picks << [n as String, browser(n), idList(want ?: [])]
+               }
+            }
+
+            picks.each { List pick ->
+               vt.viewsheetResource.applyInput(c, pick[1], vt.principal)
+               box = sandbox(vt)
+               String a = idsOrError(box, 'TP_' + c)
+               String b = idsOrError(box, 'TM_' + c)
+               String path = plan(box, 'P_' + c)
+               String mPath = plan(box, 'M_' + c)
+               Object var = box.getAssetQuerySandbox().getVariableTable().get('v' + c.capitalize())
+
+               if(mPath != 'memory') {
+                  problems << c + ' ' + col + ' ' + pick[0] + ': M is not computed in memory (' + mPath + ')'
+               }
+
+               lines << judge(String.format('%-7s %-3s %-30s %-34s %-6s', c, col, pick[0], varText(var), path),
+                              'in:' + c + ' ' + col + ' ' + pick[0] + '_' + db, a, b, pick[2], problems)
+            }
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['in:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * a value of the input case as a key: a number without trailing zeros, a date (Date or text) as
+    * yyyy-MM-dd HH:mm:ss.SSS in the JVM time zone, null as 'null'
+    */
+   private static String inputKey(Object v, boolean date) {
+      if(v == null) {
+         return 'null'
+      }
+
+      if(date) {
+         Date d = v instanceof Date ? (Date) v : parseDate(v as String)
+         return d == null ? v as String : new SimpleDateFormat('yyyy-MM-dd HH:mm:ss.SSS').format(d)
+      }
+
+      return number(v instanceof Double || v instanceof Float ? new BigDecimal(v.toString()) : v)
+   }
+
+   private static Date parseDate(String text) {
+      for(String fmt : ['yyyy-MM-dd HH:mm:ss.SSS', 'yyyy-MM-dd HH:mm:ss', 'yyyy-MM-dd']) {
+         SimpleDateFormat f = new SimpleDateFormat(fmt)
+         f.setLenient(false)
+         ParsePosition pos = new ParsePosition(0)
+         Date d = f.parse(text, pos)
+
+         if(d != null && pos.getIndex() == text.length()) {
+            return d
+         }
+      }
+
+      return null
+   }
+
+   /**
+    * a value as the viewer sends it back after the browser got it in the list model: written by the application's
+    * ObjectMapper (WebConfig.objectMapper; ThirdPartySupportModule writes a Date, java.sql.Date or Timestamp as
+    * "yyyy-MM-dd HH:mm:ss", without milliseconds), read by the browser (a number becomes a JS double) and sent back
+    * in JS notation, which Jackson reads as Integer, Long or Double
+    */
+   private static Object browser(Object v) {
+      Object js = JSON.readValue(APP_JSON.writeValueAsString(v), Object)
+
+      if(js instanceof Number) {
+         double d = ((Number) js).doubleValue()
+         String text = d == Math.rint(d) && Math.abs(d) < 1e21 ? new BigDecimal(d).toPlainString() : Double.toString(d)
+         return JSON.readValue(text, Object)
+      }
+
+      return js
+   }
+
+   /** the serializers of the application's mapper that matter here (WebConfig.objectMapper) */
+   private static final ObjectMapper APP_JSON = new ObjectMapper().registerModule(new ThirdPartySupportModule())
+   private static final ObjectMapper JSON = new ObjectMapper()
+
+   /**
+    * the value of a variable with its class: "Double 2.5", "[Long 1, Long 2]"
+    */
+   private static String varText(Object v) {
+      if(v instanceof Object[]) {
+         return '[' + ((Object[]) v).collect { varText(it) }.join(', ') + ']'
+      }
+
+      if(v == null) {
+         return 'null'
+      }
+
+      String text = v instanceof Date ? new SimpleDateFormat('yyyy-MM-dd HH:mm:ss.SSS').format((Date) v) : v as String
+      return v.getClass().getSimpleName() + ' ' + text
+   }
+
+   /**
+    * Worksheet DB/&lt;name&gt; with B (a copy of &lt;table&gt; of DB/&lt;sheet&gt;, the source of the list
+    * components) and, for each component, P_&lt;comp&gt; (a copy) and M_&lt;comp&gt; (a mirror of B with Merge SQL
+    * off), both with the pre condition "column = $(v&lt;Comp&gt;)" (one of for the check box) on the second column;
+    * viewsheet &lt;name&gt; with the tables TP_&lt;comp&gt;, TM_&lt;comp&gt; and the components, whose target is the
+    * variable, as the input dialogs set it (table name $(var), variable flag).
+    */
+   private static void buildInputs(ViewsheetTest vt, String sheet, String tableName, String name, List<List> comps) {
+      def repository = AssetUtil.getAssetRepository(false)
+      Worksheet src = (Worksheet) repository.getSheet(
+         AssetEntry.createAssetEntry('1^2^__NULL__^DB/' + sheet + ORG), vt.principal, false, AssetContent.ALL)
+      assert src != null: 'no worksheet DB/' + sheet
+      Worksheet ws = (Worksheet) src.clone()
+      TableAssembly table = (TableAssembly) ws.getAssembly(tableName)
+      assert table != null: 'no table ' + tableName + ' in DB/' + sheet
+      List<TableAssembly> copies = [(TableAssembly) table.copyAssembly('B')]
+      comps.each { copies << (TableAssembly) table.copyAssembly('P_' + it[0]) }
+      ws.getAssemblies().each { ws.removeAssembly(it.getName()) }
+
+      copies.each {
+         it.setWorksheet(ws)
+         it.setPreConditionList(new ConditionList())
+         ws.addAssembly(it)
+      }
+
+      TableAssembly b = copies[0]
+
+      comps.each { List comp ->
+         String c = comp[0]
+         MirrorTableAssembly m = new MirrorTableAssembly(ws, 'M_' + c, null, false, b)
+         m.setSQLMergeable(false)
+         ws.addAssembly(m)
+
+         [(TableAssembly) ws.getAssembly('P_' + c), m].each { TableAssembly t ->
+            DataRef ref = t.getColumnSelection(true).getAttribute(1)
+            AssetCondition cond = new AssetCondition(ref.getDataType())
+            cond.setOperation(c == 'check' ? XCondition.ONE_OF : XCondition.EQUAL_TO)
+            UserVariable var = new UserVariable('v' + c.capitalize())
+            var.setTypeNode(XSchema.createPrimitiveType(ref.getDataType()))
+            var.setPrompt(false)
+            cond.addValue(var)
+            ConditionList conds = new ConditionList()
+            conds.append(new ConditionItem(ref, cond, 0))
+            t.setPreConditionList(conds)
+         }
+      }
+
+      AssetEntry wsEntry = AssetEntry.createAssetEntry('1^2^__NULL__^DB/' + name + ORG)
+      repository.setSheet(wsEntry, ws, vt.principal, true)
+      Viewsheet vs = new Viewsheet(wsEntry)
+      ColumnSelection bcols = VSUtil.getVSColumnSelection(b.getColumnSelection(true).clone())
+
+      comps.each { List comp ->
+         String c = comp[0]
+
+         ['P_' + c, 'M_' + c].each { tname ->
+            ColumnSelection columns = VSUtil.getVSColumnSelection(
+               ((TableAssembly) ws.getAssembly(tname)).getColumnSelection(true).clone())
+            TableVSAssembly tv = new TableVSAssembly(vs, 'T' + tname)
+            SourceInfo sinfo = new SourceInfo()
+            sinfo.setType(SourceInfo.ASSET)
+            sinfo.setSource(tname)
+            tv.setSourceInfo(sinfo)
+            tv.setColumnSelection(columns)
+            vs.addAssembly(tv)
+         }
+
+         InputVSAssembly input
+         switch(c) {
+            case 'combo': input = new ComboBoxVSAssembly(vs, c); break
+            case 'radio': input = new RadioButtonVSAssembly(vs, c); break
+            case 'check': input = new CheckBoxVSAssembly(vs, c); break
+            case 'text': input = new TextInputVSAssembly(vs, c); break
+            case 'slider': input = new SliderVSAssembly(vs, c); break
+            default: input = new SpinnerVSAssembly(vs, c)
+         }
+
+         if(input instanceof ListInputVSAssembly) {
+            ListBindingInfo binding = new ListBindingInfo()
+            binding.setTableName('B')
+            binding.setValueColumn(bcols.getAttribute(1))
+            binding.setLabelColumn(bcols.getAttribute(1))
+            ((ListInputVSAssembly) input).setSourceType(ListInputVSAssembly.BOUND_SOURCE)
+            ((ListInputVSAssembly) input).setListBindingInfo(binding)
+         }
+         else if(input instanceof NumericRangeVSAssembly) {
+            NumericRangeVSAssembly range = (NumericRangeVSAssembly) input
+            range.setMinValue(comp[1][0] as String)
+            range.setMaxValue(comp[1][1] as String)
+            range.setIncrementValue(comp[1][2] as String)
+         }
+
+         input.setTableName('$(v' + c.capitalize() + ')')
+         input.setVariable(true)
+         vs.addAssembly(input)
+      }
+
+      repository.setSheet(AssetEntry.createAssetEntry('1^128^__NULL__^' + name + ORG), vs, vt.principal, true)
+   }
+
+   /**
     * Group a table by its column group (-1: no group) and aggregate its column agg with formula; the other
     * columns are left out of the table.
     */
@@ -1932,7 +2554,7 @@ class VSSelPair_Spec extends Specification {
    private static void eachItem(ViewsheetTest vt, String sel, String kind, String db, List<String> lines,
                                 List<String> problems, Closure<String> expected)
    {
-      vt.initVS(null)
+      open(vt)
       ViewsheetSandbox box = sandbox(vt)
       Map<String, SelectionValue> pItems = items(box, sel + 'P')
       Map<String, SelectionValue> mItems = items(box, sel + 'M')
@@ -1940,7 +2562,7 @@ class VSSelPair_Spec extends Specification {
       lines << kind + ' M: ' + mItems.keySet().join(', ')
 
       ((pItems.keySet() as List<String>) + (mItems.keySet() as List<String>)).unique().each { String key ->
-         vt.initVS(null)
+         open(vt)
          ['P', 'M'].each { t ->
             Map<String, SelectionValue> its = t == 'P' ? pItems : mItems
 
@@ -1972,7 +2594,7 @@ class VSSelPair_Spec extends Specification {
    private static void selectOnly(ViewsheetTest vt, String sel, String kind, String db, List<String> lines,
                                   List<String> problems)
    {
-      vt.initVS(null)
+      open(vt)
       ViewsheetSandbox box = sandbox(vt)
       Map<String, SelectionValue> pItems = items(box, sel + 'P')
       Map<String, SelectionValue> mItems = items(box, sel + 'M')

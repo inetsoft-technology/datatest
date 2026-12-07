@@ -9,7 +9,7 @@
 | spec | 怎么建表 | 怎么判定 |
 |---|---|---|
 | `WSMultiDB_Spec`（29 个用例） | 每个库一组表 `<库>_<场景>`；多数场景配一张内存版 `<场景>Mem` / `NoSQL` / `Js`（条件或分组放在脚本表达式副本上，join、集合运算关闭合并） | 每张表一个基线，另有 `.plan.txt` 记录是否下推（`exportMergePlan`）；基线按 SQL 语义独立核对过，已知错误的结果保留现状并在用例注释里写 bug 号 |
-| `VSSelPair_Spec`（13 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；聚合用例在 P 和 M 上做同样的聚合；两边各有 selection list、selection tree、range slider（含组合值）、calendar、图表或交叉表，以及表格 | 用例逐项选中列表里的每一项、按区间拖动 slider、或在日历上选日期（走 viewer 的选择服务和日历服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
+| `VSSelPair_Spec`（15 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；聚合用例在 P 和 M 上做同样的聚合；两边各有 selection list、selection tree、range slider（含组合值）、calendar、输入组件（给 ws 变量）、图表（含日期比较）或交叉表，以及表格 | 用例逐项选中列表里的每一项、按区间拖动 slider、或在日历上选日期（走 viewer 的选择服务和日历服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
 | `WSPair_Spec`（3 个用例 × 7 个库）、`WSPairDst_Spec`（1 个用例 × 7 个库，夏令时） | 每个条件两张表，行相同：`<条件>_<库>` 下推；`<条件>Mem_<库>` 把条件与永不为真的隐藏脚本列条件 OR 起来，整组留在内存 | 用例自己逐对比较：结果必须相同，除非在 `ALLOWED` 里写明原因（bug 号或数据库规则）；白名单里的条目不再有差异时也算失败。每个库一个 `summary.txt` 基线（每对保留的行、是否真的走 SQL） |
 
 ## 2. 用例 × 库
@@ -45,7 +45,7 @@
 | dialectTimestamps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | dialectTimes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | WSPair_Spec pairDates / pairNumbers / pairStrings，WSPairDst_Spec pairDst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 成对对照 |
-| VSSelPair_Spec selNull、rangeDates、rangeNumbers、calendar、selAgg、compositeSlider、mixedMerge、chartDate、brush、crosstabTotal、selNumbers、nullMeasures、exclude | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓（只有内存） | vs 下推计划 |
+| VSSelPair_Spec selNull、rangeDates、rangeNumbers、calendar、selAgg、compositeSlider、mixedMerge、chartDate、brush、crosstabTotal、selNumbers、nullMeasures、exclude、inputVar、dateCompare | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓（只有内存） | vs 下推计划 |
 | clickhouseSamples | 只有 ClickHouse（`default.base_type`） |  |  |  |  |  |  | G8、G11 |
 | h2Samples | 只有 H2（数据源 Access，H2 自带的 ORDERS、CUSTOMERS） |  |  |  |  |  |  | G11 |
 
@@ -136,11 +136,13 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | selAgg | selection list，绑定 ws 聚合表（INT、DEC、REAL、BIGINT 的 Sum、Average，不分组） | 选中唯一的一项 | 每边选中自己的聚合值后仍是那一行（`AGG_NUMBERS`；两边聚合值本身的差异归 ws 成对对照） |
 | compositeSlider | range slider，组合值 (VS, PRODUCT_ID) | 按 PRODUCT_ID 找刻度取区间（`COMPOSITE_RANGES`）：只含 NULL、NULL 到 `''`、`''` 到 ' abc'、大小写相邻、尾部空格、文本 'null'、全部 | 期望为两端刻度之间显示的产品 |
 | mixedMerge | 两个 selection list：VS 和 vs 脚本计算字段 E（`field['VS']`） | 只选 VS、只选 E、两者同值（`MIXED`） | summary 的 split 表示可合并的条件下推、其余在内存（`PreAssetQuery.mergeWhere`） |
-| chartDate | 图表：TS 按年、季、月、周、日、时、季度、月份、年内第几周、月内第几天、星期几、小时分组；Month 的 Top 3、Top 4（并列）、Bottom 2，带或不带 Others；DT 按月、日、星期几；INT 求和（超过 2^31）、平均 | 计数、求和、平均 PRODUCT_ID（`CHARTS`，期望按数据推出） | 每组的值、NULL 组；summary 的路径：sql 一条 SQL，rows 用 SQL 读行、内存分组（排名图表、Derby 不下推的级别），memory 全在内存 |
+| chartDate | 图表：TS 按年、季、月、周、日、时、季度、月份、年内第几周、月内第几天、星期几、小时分组；Month 的 Top 3、Top 4（并列）、Bottom 2，带或不带 Others；DT 按月、周、日、星期几；INT 求和（超过 2^31）、平均 | 计数、求和、平均 PRODUCT_ID（`CHARTS`，期望按数据推出） | 每组的值、NULL 组；summary 的路径：sql 一条 SQL，rows 用 SQL 读行、内存分组（排名图表、Derby 不下推的级别），memory 全在内存 |
 | brush | 图表（Month、WeekOfYear、HourOfDay、Month Top 3 带 Others、DEC、REAL、VS 的 named group：G = abc 和空值，H = ABC 和 abd）+ 同表的表格 | 逐点 brush（`VSChartBrushService`，`Count(...)^INDEX:<行>`）和 show details（`BRUSH_CHARTS`） | 每个点 brush 后表格的行、show details 的行，与按数据推出的期望比较；ALLOWED 按点给出（`brush:<图> <点>_<库>`、`details:<图> <点>_<库>`） |
 | crosstabTotal | 交叉表（`intEq`，产品 INT_IDS）：INT 行，Sum、Count、Average、Distinct Count、Max、Min、Median；Top 2 / Top 3（边界并列）+ Others；INT 小计加 PRODUCT_ID 内层；总计开或关（`CROSSTABS`）；`tsEq` 上按 Year(TS) 分组的 Sum 加总计、Average 加或不加总计（`CROSSTAB_YEARS`，全部单元格与期望比较） | 打开 viewsheet 读交叉表 | 两边的全部单元格；总计、小计、Others 行与期望比较；summary 的路径：sql 下推 GROUP BY（总计、Others 在内存），rows 只读行，memory 全在内存 |
 | selNumbers | selection list：INT、DEC、REAL、BIGINT 列（`SEL_NUMBERS`） | 逐项选中 | 期望为取值等于该项的产品（2.5 与 2.5000 同值），NULL 项为 12-25 |
 | nullMeasures | 图表、交叉表（带总计，所有公式 / 只用能合并的公式）：DEC 按加入的 SQL 表达式维度 GRP 分 A（无 NULL）、B（部分 NULL）、C（全为 NULL）（`NULL_COMPONENTS`） | 打开 viewsheet 读取 | 每组每个度量的值与 `NULL_EXPECTED` 比较 |
+| inputVar | Combo Box、Radio Button、Check Box（绑定 B 表的列）、Text Input、Slider、Spinner，目标是 ws 变量（`$(v<组件>)`），P_<组件>、M_<组件> 的条件为 `列 = $(变量)`（Check Box 为 one of）；列为 DEC、BIGINT、DT、TS（`INPUT_COLUMNS`） | 列表组件逐项选中，项值按浏览器拿到的样子发回（应用的 ObjectMapper 写出：日期为不带毫秒的字符串，数值经 JS double）；Check Box 选一项、两项、不选；Text Input 输入数字、日期和非数字文本；Slider、Spinner 给数值（超出范围时被限制） | 变量的值和类型；两边的行与取值相等的产品比较（DT 按天）；Check Box 不选、Radio 选空白项时变量为空，条件被忽略（全部行）；Combo 选空白项时改选第一项（#83268） |
+| dateCompare | 图表（按日分组，计数、求和、平均 PRODUCT_ID），TS 和 DT 各 8 种日期比较（`DC_CHARTS`）：标准时段按年、月、周，结束日固定（不用今天），包含或不包含当前时段；month to date、year to date、same day；自定义时段（一天的时段和跨两天的时段）；另有同一张表上两张各带日期比较的图表（`DC_SHARED`） | 每种比较一个 viewsheet；打开后读图表 | 比较重新分组后的每组的值，与 `DC_EXPECTED`（按数据推出）比较；summary 另记条件（每个时段一个 BETWEEN，与区间的条件 AND） |
 | exclude | 图表（brush 的 7 张，另加不带 named group 的 VS）（`EXCLUDE_CHARTS`） | 逐点 exclude（`VSChartZoomService`，exclude = true），另有两个点先后 exclude | exclude 后图表剩下的点和计数（VS、named group 只比较剩下的行数，两边的点按库的大小写规则不同），与按数据推出的期望比较；Top 3 图重新排名，期望单独写出 |
 
 `ALLOWED` 中的差异（原因写在 `VSSelPair_Spec.allowed()`）：
@@ -150,23 +152,26 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | #78887 / #79386 内存不区分大小写，下推按库排序规则；尾部空格、SQL Server 不区分大小写（数据库规则） | selNull 'abc'、'ABC'；mixedMerge vs abc |
 | 数据库规则：下推的列表是 SELECT DISTINCT，按库的排序规则把项合并，内存列表里有、下推列表里没有 | MySQL、SQL Server 的 'ABC'；Derby、DB2、SQL Server 的 'abc ' |
 | 数据库规则（#82382）：在库里分组按库的大小写、尾部空格规则，内存忽略大小写、保留尾部空格；Informix 上选择在内存执行（#82642），'ABC' 也选中 abc 组 | selAgg 的分组项和计数项（MySQL 以外） |
-| #82976 聚合列的项是 double：位数多的平均值选中后没有行；BIGINT 求和超过 2^53 时下推已正确，内存一侧的项（double）选中后没有行 | selAgg：big sum（7 个库）；Oracle、MySQL 的平均值，DB2 的 dec average |
+| #82976 聚合列的项是 double：位数多的平均值选中后没有行（BIGINT 求和超过 2^53 已修好） | selAgg：Oracle、MySQL 的平均值，DB2 的 dec average |
 | #82976 修复带来的回归：REAL 聚合的项改按数值绑定（原来按字符串），下推选中后没有行 | selAgg：rl sum（PostgreSQL）、rl average（DB2） |
 | 拆分执行：VS = abc 在 SQL（按库规则），E = abc 在内存，结果是两者都保留的行 | mixedMerge both abc（Oracle、PostgreSQL、Derby、DB2） |
-| #82200 WeekOfYear 下推用各库自己的周函数 | chartDate ts weekOfYear（Oracle、MySQL、PostgreSQL、SQL Server、DB2） |
-| 数据库规则：DB2 上整数列的平均取整（同 #76921，已拒绝） | chartDate 不带排名的图表（DB2） |
-| #82200（同上） | brush、show details：ts weekOfYear（Oracle、MySQL、PostgreSQL、SQL Server、DB2） |
+| 数据库规则：DB2 上整数列的平均取整（同 #76921，已拒绝） | chartDate 不带排名的图表、dateCompare 平均值不是整数的用例（DB2） |
+| #83278 SQL Server 的周表达式是日期减数值，DATE 列上查询失败 | chartDate dt week、dateCompare dt week prev 1 和两张图表的用例（SQL Server） |
 | #78887 / #82382 named group 成员的大小写、尾部空格按库规则 | brush vs named group（7 个库）；exclude vs named group H（7 个库） |
-| #82200（同上） | exclude ts weekOfYear（Oracle、MySQL、PostgreSQL、SQL Server、DB2） |
 | #78887 / 数据库规则：abc 与 ABC 不区分大小写时是一个点（内存；MySQL、SQL Server 下推），exclude abc 也去掉 ABC，没有 ABC 点 | exclude vs 'abc'、'ABC'（7 个库） |
 | 数据库规则：尾部空格，'abc ' 下推时不是单独的点 | exclude vs、vs named group 的 'abc '（Derby、SQL Server、DB2） |
 | #83179 exclude 含空白成员的 named group，`OR 组 IS NULL` 变成原始列的 `IS NULL`，组里的 NULL 行留下；#83180 Oracle 上取反的 `= ''` 永不成立，下推只剩 NULL 行 | exclude vs named group G、G + H（7 个库；#83180 只在 Oracle） |
 | 数据库规则：DB2 上整数列的平均取整（同 #76921） | crosstabTotal average, no totals、year average, no totals（DB2） |
-| #83027 超过 2^53 的相邻值在列表里合成一项，两边保留的不同 | selNumbers big 9007199254740992、9007199254740993（Oracle NUMBER(19)、PostgreSQL BIGINT 表达式） |
 | #83055（PostgreSQL 已修好，DB2 未修好）：REAL 表达式列上的 Float 值按 Float 绑定，DB2 把 REAL 提升为 DOUBLE 比较，0.1 等不相等；#83026 修复前按字符串绑定能匹配 | selNumbers rl（DB2 上 -0.1、0.1、0.15、0.3333333、2.718） |
 | 数据库规则：Derby 上 DECIMAL 的平均截到 4 位小数 | nullMeasures chart（Derby） |
+| #83267 列表模型把时间戳写成不带毫秒的字符串，选 .500 的项变成 .000 那一项 | inputVar combo、radio、check 的 ts 2020-03-01 00:00:00.500（7 个库） |
+| #83268 浏览器把 long 项当 double：2^53+1 变成 2^53；取整后不在列表里时 Combo、Radio 改选第一项，Check Box 丢掉该项 | inputVar combo、radio、check 的 big 2^53 以上和 -(2^53+1)（7 个库） |
+| #83269 Text Input 给的是 String：内存一侧与 long 按 double 比较；'abc' 下推时等于 0，内存无行 | inputVar text big（7 个库，2^53 那一项 Oracle 除外）、text dec 'abc'（7 个库） |
+| 数据库规则：SQL Server DATETIME 列与参数按 datetime2 比较，存储的 .997 实为 .9966667 | inputVar combo、radio、text 的 ts .997（SQL Server） |
+| #83276 第一张图表的日期比较条件留在共用的 ws 表上，绑定这张表的第二张图表两者都有（没有 03-01 的行；Informix 上在内存执行也一样），绑定镜像 M 的图表正确 | dateCompare 两张图表（ts、dt，7 个库；dt 在 SQL Server 上为 #83278） |
+| #83277 自定义时段到结束日的 00:00 为止，结束日其余时间的行被丢掉 | dateCompare ts custom（7 个库）、dt custom（Oracle：DATE 带时分秒） |
 
-基线和上表对应 stylebi main community `6ed9cd483b`（2026-12-03 构建）。#82639、#82640、#82643、#82645、#82974、#82975、#82977、#82978、#83007、#83008、#83009、#83022、#83026、#83028 已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
+基线和上表对应 stylebi main community `6ed9cd483b`（2026-12-03 构建），inputVar、dateCompare、chartDate、brush、exclude、selAgg、selNumbers 对应 `9200552005`（2026-12-04 构建）。#82200、#82639、#82640、#82643、#82645、#82974、#82975、#82977、#82978、#83007、#83008、#83009、#83022、#83026、#83027、#83028 已修复，#82976 的 BIGINT 求和已修复，对应条目已删除；产品升级后上表的 bug 修复了，用例会因条目不再有差异而失败，届时删掉条目、更新 `summary.txt`。
 
 `ALLOWED` 的条目按点、按项逐个列出（`brush:<图> <点>_<库>`、`num:<列> <项>_<库>` 等），一个条目只对应一个已知差异；没有条目的差异、不再有差异的条目、对应的点或项已不存在（从没被判定）的条目都让用例失败。
 
@@ -177,6 +182,7 @@ Informix 不支持 max rows，viewsheet 运行时在绑定表上加的镜像表�
 - worksheet 由 `.claude/workflow-shared/datatest-gap/` 的生成脚本写进 zip（生成链见该目录 README）：链的输出就是 `src/test/resources/config/dbmatrix-storage.zip`，再用 `ws_dbmatrix_split.py` 得到 ws 模块的 `wsStorage.zip`。改过 zip 要先 `./mvnw clean -Pdbmatrix -pl dbmatrix`。
 - 每个 spec 在新的 JVM 里运行（pom 里 `reuseForks=false`）：`WSPairDst_Spec` 把 JVM 时区设成 America/New_York，必须在该 JVM 读任何数据库日期之前设置；中途切换时，之前创建的对象保留旧时区，下推条件会整体偏移，所以不能和其他用例共用 JVM。
 - `WorksheetTest`、`ViewsheetTest` 每分钟刷新打开的 worksheet、viewsheet 的心跳，单个 worksheet 不受 3 分钟限制。有的场景拆成两个 worksheet（`variableTypes2`、`dialectJoins2`，成对对照每类两个）是在此之前做的，保留。
+- `VSSelPair_Spec` 重新打开 viewsheet 时先关闭上一个（`open`），每个用例结束时关闭最后一个（`cleanup`，`ViewsheetTest.closeVS`），并清掉测试上下文里会记录调用的 mock 的调用记录（产品测试配置的 `securityEngine` 每次权限检查都被调用，一个用例一个库约 15 万次）；`DatatestSpringDuplicateFixConfiguration` 的 mock 都是 `stubOnly`。否则整个 spec 在一个 `-Xmx2g` 的 JVM 里放不下（之前停在 inputVar，现在 15 个用例约 7 分钟）。其他模块的长时间运行同样受 `securityEngine` 的影响。
 - bug 修复后：`WSMultiDB_Spec` 更新对应基线和用例注释；`WSPair_Spec`、`VSSelPair_Spec` 删掉 `ALLOWED` 的条目并更新 `summary.txt`。同时更新本文件第 3-5 节。
 - 新增用例或测试点时，在本文件第 2-5 节补上对应的行。
-- `VSSelPair_Spec` 的 worksheet、viewsheet 在运行时建好存进 storage（worksheet `DB/vsSelNull_<库>`、`DB/vsRange<列><单位>[Excl]_<库>`（含数值列）、`DB/vsCalendar<列>_<库>`，viewsheet 在根目录：viewsheet 不能存进 worksheet 的 DB 文件夹），不在 zip 里。
+- `VSSelPair_Spec` 的 worksheet、viewsheet 在运行时建好存进 storage（worksheet `DB/vsSelNull_<库>`、`DB/vsRange<列><单位>[Excl]_<库>`（含数值列）、`DB/vsCalendar<列>_<库>`、`DB/vsInputVar<列>_<库>`、`DB/vsDateCompare<列><序号>_<库>`，viewsheet 在根目录：viewsheet 不能存进 worksheet 的 DB 文件夹），不在 zip 里。
