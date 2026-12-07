@@ -50,10 +50,11 @@
                         <element>${root.dir}/docker/src/test/resources/libs/orders_133.jar</element>
                         <element>${root.dir}/docker/src/test/resources/libs/orders_134.jar</element>
                     </additionalClasspathElements>
-                    <!-- every spec class in a new JVM: WSPairDst_Spec sets the JVM time zone and must come first in its JVM -->
+                    <!-- every spec class in a new JVM: WSPairDst_Spec sets the JVM time zone and must come first in its JVM.
+                         The other specs run in Asia/Shanghai, the zone of their baselines (VSSelPair_Spec mv epoch). -->
                     <forkCount>1</forkCount>
                     <reuseForks>false</reuseForks>
-                    <argLine>-Xmx2g -Dfile.encoding=UTF-8
+                    <argLine>-Xmx2g -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai
                         -XX:ReservedCodeCacheSize=100m -XX:+UseCodeCacheFlushing
                         --add-opens=java.base/jdk.internal.access=ALL-UNNAMED
                         --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED

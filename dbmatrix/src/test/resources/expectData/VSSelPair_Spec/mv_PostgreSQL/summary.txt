@@ -1,0 +1,171 @@
+str keys without MV: ' abc', 'a%c', 'a_c', 'ABC', 'abc', 'abc ', 'abd', 'null', 'O'Brien', null
+str keys with MV: ' abc', 'a%c', 'a_c', 'ABC', 'abc', 'abc ', 'abd', 'null', 'O'Brien', null
+str                    rows                                 (25) 10|null, 11|abd, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|abc, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|abc, 3|ABC, 4|abc , 5| abc, 6|, 7|a%c, 8|a_c, 9|O'Brien | with MV (25) 10|null, 11|abd, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|abc, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|abc, 3|ABC, 4|abc , 5| abc, 6|null, 7|a%c, 8|a_c, 9|O'Brien | #83416 (note): the MV turns '' into NULL, row 6 shows null with MV (on Oracle '' is NULL anyway)
+str                    ' abc'                               (1) 5
+str                    'a%c'                                (1) 7
+str                    'a_c'                                (1) 8
+str                    'ABC'                                (1) 3
+str                    'abc'                                (2) 1, 2
+str                    'abc '                               (1) 4
+str                    'abd'                                (1) 11
+str                    'null'                               (1) 10
+str                    'O'Brien'                            (1) 9
+str                    null                                 (15) 6, 12-25
+num:int keys without MV: -2147483647, -5, -1, 0, 1, 7, 99, 100, 2147483647, null
+num:int keys with MV: -2147483647, -5, -1, 0, 1, 7, 99, 100, 2147483647, null
+num:int                rows                                 (25) 10|-1, 11|99, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|0, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|0, 3|-5, 4|7, 5|100, 6|2147483647, 7|-2147483647, 8|7, 9|1
+num:int                -2147483647                          (1) 7
+num:int                -5                                   (1) 3
+num:int                -1                                   (1) 10
+num:int                0                                    (2) 1, 2
+num:int                1                                    (1) 9
+num:int                7                                    (2) 4, 8
+num:int                99                                   (1) 11
+num:int                100                                  (1) 5
+num:int                2147483647                           (1) 6
+num:int                null                                 (14) 12-25
+num:dec keys without MV: -2.5, -0.0001, 0, 0.1, 1, 2.4999, 2.5, 2.5001, 100, 12345678.9999, null
+num:dec keys with MV: -2.5, -0.0001, 0, 0.1, 1, 2.4999, 2.5, 2.5001, 100, 12345678.9999, null
+num:dec                rows                                 (25) 10|-2.5, 11|100, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|2.5, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|2.5, 3|0.1, 4|-0.0001, 5|12345678.9999, 6|0, 7|1, 8|2.4999, 9|2.5001
+num:dec                -2.5                                 (1) 10
+num:dec                -0.0001                              (1) 4
+num:dec                0                                    (1) 6
+num:dec                0.1                                  (1) 3
+num:dec                1                                    (1) 7
+num:dec                2.4999                               (1) 8
+num:dec                2.5                                  (2) 1, 2
+num:dec                2.5001                               (1) 9
+num:dec                100                                  (1) 11
+num:dec                12345678.9999                        (1) 5
+num:dec                null                                 (14) 12-25
+num:rl keys without MV: -0.1, 0, 0.1, 0.15, 0.3333333, 0.5, 1, 2.718, 100.25, 10000000000, null
+num:rl keys with MV: -0.10000000149011612, 0, 0.10000000149011612, 0.15000000596046448, 0.3333333134651184, 0.5, 1, 2.7179999351501465, 100.25, 10000000000, null
+num:rl                 rows                                 (25) 10|0.3333333, 11|10000000000, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|0.1, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|0.1, 3|0.15, 4|0.5, 5|1, 6|-0.1, 7|2.718, 8|100.25, 9|0
+num:rl                 -0.1                                 (1) 6 | with MV no item | expected (1) 6 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 0                                    (1) 9
+num:rl                 0.1                                  (2) 1, 2 | with MV no item | expected (2) 1, 2 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 0.15                                 (1) 3 | with MV no item | expected (1) 3 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 0.3333333                            (1) 10 | with MV no item | expected (1) 10 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 0.5                                  (1) 4
+num:rl                 1                                    (1) 5
+num:rl                 2.718                                (1) 7 | with MV no item | expected (1) 7 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 100.25                               (1) 8
+num:rl                 10000000000                          (1) 11
+num:rl                 null                                 (14) 12-25
+num:rl                 -0.10000000149011612                 no item | with MV (25) 1-25 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 0.10000000149011612                  no item | with MV (25) 1-25 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 0.15000000596046448                  no item | with MV (25) 1-25 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 0.3333333134651184                   no item | with MV (25) 1-25 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 2.7179999351501465                   no item | with MV (25) 1-25 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:big keys without MV: -9007199254740993, -1, 0, 1, 9007199254740991, 9007199254740992, 9007199254740993, 9007199254740994, 9007199254740995, 9223372036854775807, null
+num:big keys with MV: -9007199254740992, -1, 0, 1, 9007199254740991, 9007199254740992, 9007199254740994, 9007199254740996, 9223372036854775807, null
+num:big                rows                                 (25) 10|-1, 11|9007199254740991, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|9007199254740992, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|9007199254740992, 3|9007199254740993, 4|9007199254740994, 5|9007199254740995, 6|-9007199254740993, 7|0, 8|1, 9|9223372036854775807 | with MV (25) 10|-1, 11|9007199254740991, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|9007199254740992, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|9007199254740992, 3|9007199254740992, 4|9007199254740994, 5|9007199254740996, 6|-9007199254740992, 7|0, 8|1, 9|9223372036854775807 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
+num:big                -9007199254740993                    (1) 6 | with MV no item | expected (1) 6 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
+num:big                -1                                   (1) 10
+num:big                0                                    (1) 7
+num:big                1                                    (1) 8
+num:big                9007199254740991                     (1) 11
+num:big                9007199254740992                     (2) 1, 2 | with MV (3) 1-3 | expected (2) 1, 2 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
+num:big                9007199254740993                     (1) 3 | with MV no item | expected (1) 3 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
+num:big                9007199254740994                     (1) 4
+num:big                9007199254740995                     (1) 5 | with MV no item | expected (1) 5 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
+num:big                9223372036854775807                  (1) 9
+num:big                null                                 (14) 12-25
+num:big                -9007199254740992                    no item | with MV (1) 6 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
+num:big                9007199254740996                     no item | with MV (1) 5 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
+range:tsday keys without MV: ts day 2020-02-28..2020-02-29, ts day 2020-02-29..2020-03-01
+range:tsday keys with MV: ts day 2020-02-28..2020-02-29, ts day 2020-02-29..2020-03-01
+range:tsday            rows                                 (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.997, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.5, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | with MV (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.0, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.0, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | #83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges select the same rows)
+range:tsday            ts day 2020-02-28..2020-02-29        (5) 1-4, 10
+range:tsday            ts day 2020-02-29..2020-03-01        (7) 1-6, 11
+range:tsdayExcl keys without MV: ts day 2020-02-29->2020-03-01
+range:tsdayExcl keys with MV: ts day 2020-02-29->2020-03-01
+range:tsdayExcl        rows                                 (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.997, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.5, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | with MV (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.0, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.0, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | #83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges select the same rows)
+range:tsdayExcl        ts day 2020-02-29->2020-03-01        (4) 1-4
+range:tshour keys without MV: ts hour 2020-02-29 23..2020-03-01 00
+range:tshour keys with MV: ts hour 2020-02-29 23..2020-03-01 00
+range:tshour           rows                                 (7) 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.997, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.5 | with MV (7) 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.0, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.0 | #83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges select the same rows)
+range:tshour           ts hour 2020-02-29 23..2020-03-01 00 (3) 4-6
+range:tshourExcl keys without MV: ts hour 2020-02-29 23->2020-03-01 00
+range:tshourExcl keys with MV: ts hour 2020-02-29 23->2020-03-01 00
+range:tshourExcl       rows                                 (7) 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.997, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.5 | with MV (7) 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.0, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.0 | #83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges select the same rows)
+range:tshourExcl       ts hour 2020-02-29 23->2020-03-01 00 (1) 4
+range:tsmonth keys without MV: ts month 2020 Jan..2020 Feb
+range:tsmonth keys with MV: ts month 2020 Jan..2020 Feb
+range:tsmonth          rows                                 (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.997, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.5, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | with MV (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.0, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.0, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | #83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges select the same rows)
+range:tsmonth          ts month 2020 Jan..2020 Feb          (5) 1-4, 10
+range:tsmonthExcl keys without MV: ts month 2020 Feb->2020 Mar
+range:tsmonthExcl keys with MV: ts month 2020 Feb->2020 Mar
+range:tsmonthExcl      rows                                 (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.997, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.5, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | with MV (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.0, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.0, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | #83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges select the same rows)
+range:tsmonthExcl      ts month 2020 Feb->2020 Mar          (5) 1-4, 10
+range:tsyear keys without MV: ts year 2019..2020
+range:tsyear keys with MV: ts year 2019..2020
+range:tsyear           rows                                 (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.997, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.5, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | with MV (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.0, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.0, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | #83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges select the same rows)
+range:tsyear           ts year 2019..2020                   (9) 1-7, 10, 11
+range:tsyearExcl keys without MV: ts year 2019->2020
+range:tsyearExcl keys with MV: ts year 2019->2020
+range:tsyearExcl       rows                                 (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.997, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.5, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | with MV (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.0, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.0, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | #83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges select the same rows)
+range:tsyearExcl       ts year 2019->2020                   (1) 7
+range:dtday keys without MV: dt day 2020-02-28..2020-02-29
+range:dtday keys with MV: dt day 2020-02-28..2020-02-29
+range:dtday            rows                                 (10) 10|2020-03-01, 11|2020-12-31, 1|2020-02-29, 2|2020-02-29, 3|2020-02-29, 4|2020-03-01, 5|2019-12-31, 6|2021-01-01, 8|2020-02-28, 9|2020-02-29
+range:dtday            dt day 2020-02-28..2020-02-29        (5) 1-3, 8, 9
+range:dtdayExcl keys without MV: dt day 2020-02-29->2020-03-01
+range:dtdayExcl keys with MV: dt day 2020-02-29->2020-03-01
+range:dtdayExcl        rows                                 (10) 10|2020-03-01, 11|2020-12-31, 1|2020-02-29, 2|2020-02-29, 3|2020-02-29, 4|2020-03-01, 5|2019-12-31, 6|2021-01-01, 8|2020-02-28, 9|2020-02-29
+range:dtdayExcl        dt day 2020-02-29->2020-03-01        (4) 1-3, 9
+range:dtmonth keys without MV: dt month 2020 Feb..2020 Mar
+range:dtmonth keys with MV: dt month 2020 Feb..2020 Mar
+range:dtmonth          rows                                 (10) 10|2020-03-01, 11|2020-12-31, 1|2020-02-29, 2|2020-02-29, 3|2020-02-29, 4|2020-03-01, 5|2019-12-31, 6|2021-01-01, 8|2020-02-28, 9|2020-02-29
+range:dtmonth          dt month 2020 Feb..2020 Mar          (7) 1-4, 8-10
+chart:ts keys without MV: ts year, ts quarter, ts month, ts week, ts day, ts hour, ts quarterOfYear, ts monthOfYear, ts weekOfYear, ts dayOfMonth, ts dayOfWeek, ts hourOfDay, ts month top 3 others, ts month top 4 others, ts month top 4, ts month bottom 2 others
+chart:ts keys with MV: ts year, ts quarter, ts month, ts week, ts day, ts hour, ts quarterOfYear, ts monthOfYear, ts weekOfYear, ts dayOfMonth, ts dayOfWeek, ts hourOfDay, ts month top 3 others, ts month top 4 others, ts month top 4, ts month bottom 2 others
+chart:ts components not reading the MV: ts month top 3 others, ts month top 4 others, ts month top 4, ts month bottom 2 others
+chart:ts               rows                                 (25) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|2020-02-29 00:00:00.0, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.997, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.5, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0, 9|1999-12-31 23:59:59.0 | with MV (25) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|2020-02-29 00:00:00.0, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.0, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.0, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0, 9|1999-12-31 23:59:59.0 | #83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the charts give the same groups)
+chart:ts               ts year                              1999-01-01 00:00|1|9|9, 2019-01-01 00:00|1|7|7, 2020-01-01 00:00|8|42|5.25, 2021-01-01 00:00|1|8|8, null|14|259|18.5
+chart:ts               ts quarter                           1999-10-01 00:00|1|9|9, 2019-10-01 00:00|1|7|7, 2020-01-01 00:00|8|42|5.25, 2021-01-01 00:00|1|8|8, null|14|259|18.5
+chart:ts               ts month                             1999-12-01 00:00|1|9|9, 2019-12-01 00:00|1|7|7, 2020-02-01 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, 2021-01-01 00:00|1|8|8, null|14|259|18.5
+chart:ts               ts week                              1999-12-26 00:00|1|9|9, 2019-12-29 00:00|1|7|7, 2020-02-23 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, 2020-12-27 00:00|1|8|8, null|14|259|18.5
+chart:ts               ts day                               1999-12-31 00:00|1|9|9, 2019-12-31 00:00|1|7|7, 2020-02-28 00:00|1|10|10, 2020-02-29 00:00|4|10|2.5, 2020-03-01 00:00|3|22|7.333, 2021-01-01 00:00|1|8|8, null|14|259|18.5
+chart:ts               ts hour                              1999-12-31 23:00|1|9|9, 2019-12-31 23:00|1|7|7, 2020-02-28 12:00|1|10|10, 2020-02-29 00:00|2|3|1.5, 2020-02-29 13:00|1|3|3, 2020-02-29 23:00|1|4|4, 2020-03-01 00:00|2|11|5.5, 2020-03-01 13:00|1|11|11, 2021-01-01 12:00|1|8|8, null|14|259|18.5
+chart:ts               ts quarterOfYear                     1|9|50|5.556, 4|2|16|8, null|14|259|18.5
+chart:ts               ts monthOfYear                       12|2|16|8, 1|1|8|8, 2|5|20|4, 3|3|22|7.333, null|14|259|18.5
+chart:ts               ts weekOfYear                        10|3|22|7.333, 1|3|24|8, 9|5|20|4, null|14|259|18.5
+chart:ts               ts dayOfMonth                        1|4|30|7.5, 28|1|10|10, 29|4|10|2.5, 31|2|16|8, null|14|259|18.5
+chart:ts               ts dayOfWeek                         1|3|22|7.333, 3|1|7|7, 6|3|27|9, 7|4|10|2.5, null|14|259|18.5
+chart:ts               ts hourOfDay                         0|4|14|3.5, 12|2|18|9, 13|2|14|7, 23|3|20|6.667, null|14|259|18.5
+chart:ts               ts month top 3 others                2020-02-01 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, Others|3|24|8, null|14|259|18.5
+chart:ts               ts month top 4 others                1999-12-01 00:00|1|9|9, 2020-02-01 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, Others|2|15|7.5, null|14|259|18.5
+chart:ts               ts month top 4                       1999-12-01 00:00|1|9|9, 2020-02-01 00:00|5|20|4, 2020-03-01 00:00|3|22|7.333, null|14|259|18.5
+chart:ts               ts month bottom 2 others             1999-12-01 00:00|1|9|9, 2019-12-01 00:00|1|7|7, Others|23|309|13.435
+chart:dt keys without MV: dt month, dt week, dt day, dt dayOfWeek
+chart:dt keys with MV: dt month, dt week, dt day, dt dayOfWeek
+chart:dt components not reading the MV: none
+chart:dt               rows                                 (25) 10|2020-03-01, 11|2020-12-31, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|2020-02-29, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|2020-02-29, 3|2020-02-29, 4|2020-03-01, 5|2019-12-31, 6|2021-01-01, 7|1999-12-31, 8|2020-02-28, 9|2020-02-29
+chart:dt               dt month                             1999-12-01 00:00|1|7|7, 2019-12-01 00:00|1|5|5, 2020-02-01 00:00|5|23|4.6, 2020-03-01 00:00|2|14|7, 2020-12-01 00:00|1|11|11, 2021-01-01 00:00|1|6|6, null|14|259|18.5
+chart:dt               dt week                              1999-12-26 00:00|1|7|7, 2019-12-29 00:00|1|5|5, 2020-02-23 00:00|5|23|4.6, 2020-03-01 00:00|2|14|7, 2020-12-27 00:00|2|17|8.5, null|14|259|18.5
+chart:dt               dt day                               1999-12-31 00:00|1|7|7, 2019-12-31 00:00|1|5|5, 2020-02-28 00:00|1|8|8, 2020-02-29 00:00|4|15|3.75, 2020-03-01 00:00|2|14|7, 2020-12-31 00:00|1|11|11, 2021-01-01 00:00|1|6|6, null|14|259|18.5
+chart:dt               dt dayOfWeek                         1|2|14|7, 3|1|5|5, 5|1|11|11, 6|3|21|7, 7|4|15|3.75, null|14|259|18.5
+chart:int keys without MV: int all
+chart:int keys with MV: int all
+chart:int components not reading the MV: none
+chart:int              rows                                 (5) 11|99, 4|7, 5|100, 6|2147483647, 8|7
+chart:int              int all                              5|2147483860|429496772
+nullm keys without MV: chart, crosstab, all formulas, totals, crosstab, combining formulas, totals
+nullm keys with MV: chart, crosstab, all formulas, totals, crosstab, combining formulas, totals
+nullm components not reading the MV: none
+nullm                  rows                                 (24) 10|-2.5|B, 11|100|B, 12|null|B, 13|null|B, 14|null|B, 15|null|C, 16|null|C, 17|null|C, 18|null|C, 19|null|C, 1|2.5|A, 20|null|C, 21|null|C, 22|null|C, 23|null|C, 24|null|C, 25|null|C, 2|2.5|A, 3|0.1|A, 4|-0.0001|A, 6|0|B, 7|1|B, 8|2.4999|B, 9|2.5001|B
+nullm                  chart                                a average(v)=1.275, a count(id)=4, a count(v)=4, a distinctcount(v)=3, a max(v)=2.5, a min(v)=-0.0001, a sum(v)=5.0999, b average(v)=17.25, b count(id)=9, b count(v)=6, b distinctcount(v)=6, b max(v)=100, b min(v)=-2.5, b sum(v)=103.5, c average(v)=null, c count(id)=11, c count(v)=0, c distinctcount(v)=0, c max(v)=null, c min(v)=null, c sum(v)=null
+nullm                  crosstab, all formulas, totals       a average(v)=1.275, a count(id)=4, a count(v)=4, a distinctcount(v)=3, a max(v)=2.5, a min(v)=-0.0001, a sum(v)=5.0999, b average(v)=17.25, b count(id)=9, b count(v)=6, b distinctcount(v)=6, b max(v)=100, b min(v)=-2.5, b sum(v)=103.5, c average(v)=null, c count(id)=11, c count(v)=0, c distinctcount(v)=0, c max(v)=null, c min(v)=null, c sum(v)=null, grand total average(v)=10.86, grand total count(id)=24, grand total count(v)=10, grand total distinctcount(v)=9, grand total max(v)=100, grand total min(v)=-2.5, grand total sum(v)=108.5999
+nullm                  crosstab, combining formulas, totals a count(v)=4, a max(v)=2.5, a min(v)=-0.0001, a sum(v)=5.0999, b count(v)=6, b max(v)=100, b min(v)=-2.5, b sum(v)=103.5, c count(v)=0, c max(v)=null, c min(v)=null, c sum(v)=null, grand total count(v)=10, grand total max(v)=100, grand total min(v)=-2.5, grand total sum(v)=108.5999
+epoch keys without MV: ep values, ed values, eq values, ep by year, ed by year, eq by year, ep years 1950..1970
+epoch keys with MV: ep values, ed values, eq values, ep by year, ed by year, eq by year, ep years 1950..1970
+epoch components not reading the MV: none
+epoch                  rows                                 (25) 10|2020-02-28 12:00:00.0|null|null|null, 11|2020-03-01 13:45:30.0|null|null|null, 12|null|null|null|null, 13|null|null|null|null, 14|null|null|null|null, 15|null|null|null|null, 16|null|null|null|null, 17|null|null|null|null, 18|null|null|null|null, 19|null|null|null|null, 1|2020-02-29 00:00:00.0|1970-01-01 08:00:00.0|2106-02-07 14:28:16.0|1970-01-01, 20|null|null|null|null, 21|null|null|null|null, 22|null|null|null|null, 23|null|null|null|null, 24|null|null|null|null, 25|null|null|null|null, 2|2020-02-29 00:00:00.0|1970-01-01 08:00:00.5|2106-02-07 14:28:17.0|1969-12-31, 3|2020-02-29 13:45:30.0|1970-01-01 07:59:59.0|2038-01-19 11:14:08.0|1950-06-15, 4|2020-02-29 23:59:59.997|1950-06-15 12:00:00.0|1970-01-01 08:00:00.0|null, 5|2020-03-01 00:00:00.0|2038-01-19 11:14:08.0|null|null, 6|2020-03-01 00:00:00.5|2106-02-07 14:28:16.0|null|null, 7|2019-12-31 23:59:59.0|2106-02-07 14:28:17.0|null|null, 8|2021-01-01 12:00:00.0|null|null|null, 9|1999-12-31 23:59:59.0|null|null|null | with MV (25) 10|2020-02-28 12:00:00.0|null|null|null, 11|2020-03-01 13:45:30.0|null|null|null, 12|null|null|null|null, 13|null|null|null|null, 14|null|null|null|null, 15|null|null|null|null, 16|null|null|null|null, 17|null|null|null|null, 18|null|null|null|null, 19|null|null|null|null, 1|2020-02-29 00:00:00.0|null|null|1970-01-01, 20|null|null|null|null, 21|null|null|null|null, 22|null|null|null|null, 23|null|null|null|null, 24|null|null|null|null, 25|null|null|null|null, 2|2020-02-29 00:00:00.0|null|1970-01-01 08:00:01.0|1969-12-31, 3|2020-02-29 13:45:30.0|1970-01-01 07:59:59.0|2038-01-19 11:14:08.0|1950-06-15, 4|2020-02-29 23:59:59.0|1950-06-15 12:00:00.0|null|null, 5|2020-03-01 00:00:00.0|2038-01-19 11:14:08.0|null|null, 6|2020-03-01 00:00:00.0|2106-02-07 14:28:16.0|null|null, 7|2019-12-31 23:59:59.0|2106-02-07 14:28:17.0|null|null, 8|2021-01-01 12:00:00.0|null|null|null, 9|1999-12-31 23:59:59.0|null|null|null | #83422 (note): the MV reads a timestamp of 0 s back as NULL: EP (with a value before the epoch, kept as doubles) has the epoch and the epoch + 0.5 s as NULL, 2^32 s and 2^32 + 1 s right; #83422 (note): EQ (no value before the epoch) is kept as whole seconds in an unsigned int where 0 is NULL: the epoch and 2^32 s read back as NULL, 2^32 + 1 s as 1970-01-01 00:00:01 UTC
+epoch                  ep values                            1|1970-01-01 08:00:00.0, 2|1970-01-01 08:00:00.5, 3|1970-01-01 07:59:59.0, 4|1950-06-15 12:00:00.0, 5|2038-01-19 11:14:08.0, 6|2106-02-07 14:28:16.0, 7|2106-02-07 14:28:17.0 | with MV 1|null, 2|null, 3|1970-01-01 07:59:59.0, 4|1950-06-15 12:00:00.0, 5|2038-01-19 11:14:08.0, 6|2106-02-07 14:28:16.0, 7|2106-02-07 14:28:17.0 | expected 1|1970-01-01 08:00:00.0, 2|1970-01-01 08:00:00.5, 3|1970-01-01 07:59:59.0, 4|1950-06-15 12:00:00.0, 5|2038-01-19 11:14:08.0, 6|2106-02-07 14:28:16.0, 7|2106-02-07 14:28:17.0 | #83422 (note): the MV reads a timestamp of 0 s back as NULL: EP (with a value before the epoch, kept as doubles) has the epoch and the epoch + 0.5 s as NULL, 2^32 s and 2^32 + 1 s right
+epoch                  ed values                            1|1970-01-01, 2|1969-12-31, 3|1950-06-15
+epoch                  eq values                            1|2106-02-07 14:28:16.0, 2|2106-02-07 14:28:17.0, 3|2038-01-19 11:14:08.0, 4|1970-01-01 08:00:00.0 | with MV 1|null, 2|1970-01-01 08:00:01.0, 3|2038-01-19 11:14:08.0, 4|null | expected 1|2106-02-07 14:28:16.0, 2|2106-02-07 14:28:17.0, 3|2038-01-19 11:14:08.0, 4|1970-01-01 08:00:00.0 | #83422 (note): EQ (no value before the epoch) is kept as whole seconds in an unsigned int where 0 is NULL: the epoch and 2^32 s read back as NULL, 2^32 + 1 s as 1970-01-01 00:00:01 UTC
+epoch                  ep by year                           1950-01-01 00:00|1|4|4, 1970-01-01 00:00|3|6|2, 2038-01-01 00:00|1|5|5, 2106-01-01 00:00|2|13|6.5, null|18|297|16.5
+epoch                  ed by year                           1950-01-01 00:00|1|3|3, 1969-01-01 00:00|1|2|2, 1970-01-01 00:00|1|1|1, null|22|319|14.5
+epoch                  eq by year                           1970-01-01 00:00|1|4|4, 2038-01-01 00:00|1|3|3, 2106-01-01 00:00|2|3|1.5, null|21|315|15
+epoch                  ep years 1950..1970                  (4) 1-4 | with MV (2) 3, 4 | expected (4) 1-4 | #83422 (note): the MV reads a timestamp of 0 s back as NULL: EP (with a value before the epoch, kept as doubles) has the epoch and the epoch + 0.5 s as NULL, 2^32 s and 2^32 + 1 s right; the slider does not select the two NULLs

@@ -20,7 +20,7 @@ int sum      sql    P '208' -> (1) 208, M '208' -> (1) 208
 int average  sql    P '23.11111111111111' -> (1) 23.11111111111111, M '23.11111111111111' -> (1) 23.11111111111111
 dec sum      sql    P '8.5999' -> (1) 8.5999, M '8.5999' -> (1) 8.5999
 dec average  sql    P '0.9555444444444444' -> (1) 0.9555444444444444, M '0.9555444444444444' -> (1) 0.9555444444444444
-rl sum       sql    P '4.8013334' -> (0) , M '4.8013332560658455' -> (1) 4.8013332560658455 | expected the selected value | #82976 (regression of its fix): the item of a REAL aggregate is bound as a number now, not as a string; the pushed selection keeps no row (PostgreSQL REAL sum 4.8013334, DB2 REAL average)
+rl sum       sql    P '4.8013334' -> (0) , M '4.8013332560658455' -> (1) 4.8013332560658455 | expected the selected value | #82976 (regression of its fix): the item of a REAL aggregate is bound as a number now, not as a string; the pushed selection keeps no row (PostgreSQL REAL sum 4.8013334)
 rl average   sql    P '0.5334814728962051' -> (1) 0.5334814728962051, M '0.5334814728962051' -> (1) 0.5334814728962051
 big sum      sql    P '54043195528445957' -> (1) 54043195528445957, M '5.404319552844595E16' -> (1) 54043195528445950
 big average  sql    P '9.007199254740992E15' -> (1) 9007199254740992, M '9.007199254740992E15' -> (1) 9007199254740992
