@@ -358,6 +358,19 @@ class VSSelPair_Spec extends Specification {
           "alone (2) on Oracle, PostgreSQL; abc, ABC and 'abc ' (4) on SQL Server", ['Oracle', 'PostgreSQL',
           'SQLServer'], ['xmore:vs by count desc, top 2'])
 
+      // assoc: keys "assoc:<set> <list><side> <item>_<db>" (the compatible items of the other list vs the values
+      // in the rows left)
+      String assoc = '#83527: the association compares strings exactly; the rows are filtered ignoring case in ' +
+         'memory (string.compare.casesensitive=false) or by the database collation pushed, so the group of '
+      put(assoc + 'the other case variant is in the rows but not compatible', all,
+          ["assoc:vs VM 'abc'", "assoc:vs VM 'ABC'"])
+      put(assoc + 'ABC (or abc) is in the rows but not compatible (the database ignores case)', ['MySQL', 'Informix'],
+          ["assoc:vs VP 'abc'", "assoc:vs VP 'ABC'"])
+      put(assoc + "ABC and 'abc ' are in the rows but not compatible (SQL Server ignores case and trailing blanks)",
+          ['SQLServer'], ["assoc:vs VP 'abc'", "assoc:vs VP 'ABC'", "assoc:vs VP 'abc '"])
+      put(assoc + "'abc ' (or abc) is in the rows but not compatible (the database ignores trailing blanks)",
+          ['Derby', 'DB2'], ["assoc:vs VP 'abc'", "assoc:vs VP 'abc '"])
+
       // nullMeasures: keys "nullm:<component>_<db>"
       map['nullm:chart_Derby'] = 'database rule: Derby returns the average of a DECIMAL(12,4) with scale 4, ' +
          'truncated (1.2749 for 1.274975)'
@@ -4635,5 +4648,102 @@ class VSSelPair_Spec extends Specification {
     */
    private static String chartGroups(DataSet data) {
       return (0..<data.getRowCount()).collect { pointKey(data.getData(0, it)) }.sort().join(', ')
+   }
+
+   /**
+    * Association of two selection lists on one worksheet table (vsAssoc): set -> [sheet, table]. The table gets the
+    * SQL expression column GRP: A = products 1, 2; B = 3; C = 4; D = 6; E = 12-25; F = the others, so that the
+    * variants of the VS data (abc 1, 2; ABC 3; 'abc ' 4; '' 6; NULL 12-25) are in groups of their own. The lists V
+    * (the set's column) and G (GRP) are on P and on M. The associated values are computed in Java from a distinct
+    * table of both columns (RealtimeTableMetaData, read pushed for P), the rows of the table by the database rules
+    * (P) or in memory (M); the items a list marks compatible must be the values in the rows left.
+    */
+   static final Map<String, List<String>> ASSOC_SETS = [
+      'vs': ['pairStrings1_', 'vsEq_'],
+      'dec': ['pairNumbers1_', 'decEq_'],
+   ]
+
+   def 'assoc_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsAssocVs_' + db, 'assoc_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      ASSOC_SETS.each { String set, List<String> spec ->
+         String name = 'vsAssoc' + set.capitalize() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         String vcol = null
+         build(vt, spec[0] + db, spec[1] + db, name, null, { TableAssembly table ->
+            ColumnSelection cols = table.getColumnSelection(false)
+            String expr = ((ExpressionRef) ((ColumnRef) cols.getAttribute(1)).getDataRef()).getExpression()
+            // the PRODUCT_ID column as the expressions of the pair tables write it
+            String pid = (expr =~ /(?i)CASE WHEN (.+?) = 1 THEN/)[0][1]
+            ExpressionRef grp = new ExpressionRef(null, 'GRP')
+            grp.setExpression("CASE WHEN ${pid} <= 2 THEN 'A' WHEN ${pid} = 3 THEN 'B' WHEN ${pid} = 4 THEN 'C' " +
+                              "WHEN ${pid} = 6 THEN 'D' WHEN ${pid} >= 12 THEN 'E' ELSE 'F' END")
+            ColumnRef column = new ColumnRef(grp)
+            column.setDataType(XSchema.STRING)
+            cols.addAttribute(column)
+            table.setColumnSelection(cols, false)
+         }, null) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            vcol = c.getAttribute()
+            addList(vs, 'V' + t, t, c)
+            addList(vs, 'G' + t, t, cols.getAttributes().find { it.getAttribute() == 'GRP' })
+         }
+
+         // select each item of V, then of G, and read the other list
+         [['V', 'G', vcol, 'GRP'], ['G', 'V', 'GRP', vcol]].each { List<String> pair ->
+            String from = pair[0]
+            String to = pair[1]
+            ['P', 'M'].each { t ->
+               open(vt)
+               List<String> keys = items(sandbox(vt), from + t).keySet() as List<String>
+               lines << set + ' ' + from + t + ' items: ' + keys.join(', ')
+
+               keys.each { String key ->
+                  open(vt)
+                  ViewsheetSandbox box = sandbox(vt)
+                  select(vt, from + t, items(box, from + t)[key])
+                  box = sandbox(vt)
+                  String states = items(box, to + t).findAll { k, v ->
+                     (v.getState() & SelectionValue.STATE_COMPATIBLE) != 0
+                  }.keySet().sort().join(', ')
+                  String rows = rowValues(box.getVSTableLens('T' + t, false), pair[3])
+                  lines << judge(String.format('%-4s %s%-2s %-24s %-7s', set, from, t, key, plan(box, t)),
+                                 'assoc:' + set + ' ' + from + t + ' ' + key + '_' + db, states, rows, null,
+                                 problems, 'compatible items', 'values in the rows')
+               }
+            }
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['assoc:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * the distinct values of column name in the rows of a table, as show() names list items ('' and NULL are the
+    * item of NULL values, a value is written as the list writes it, Tool.getDataString), sorted
+    */
+   private static String rowValues(TableLens lens, String name) {
+      int col = (0..<lens.getColCount()).find { lens.getObject(0, it) == name }
+      Set<String> values = new TreeSet<>()
+
+      for(int r = lens.getHeaderRowCount(); lens.moreRows(r); r++) {
+         Object v = lens.getObject(r, col)
+         values << (v == null || v == '' ? 'null' : "'" + Tool.getDataString(v) + "'")
+      }
+
+      return values.join(', ')
    }
 }

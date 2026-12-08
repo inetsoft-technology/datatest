@@ -1,0 +1,74 @@
+vs VP items: ' abc', 'a%c', 'a_c', 'ABC', 'abc', 'abc ', 'abd', 'null', 'O'Brien', null
+vs   VP  ' abc'                   sql     'F'
+vs   VP  'a%c'                    sql     'F'
+vs   VP  'a_c'                    sql     'F'
+vs   VP  'ABC'                    sql     'B'
+vs   VP  'abc'                    sql     'A' | values in the rows 'A', 'C' | #83527: the association compares strings exactly; the rows are filtered ignoring case in memory (string.compare.casesensitive=false) or by the database collation pushed, so the group of 'abc ' (or abc) is in the rows but not compatible (the database ignores trailing blanks)
+vs   VP  'abc '                   sql     'C' | values in the rows 'A', 'C' | #83527: the association compares strings exactly; the rows are filtered ignoring case in memory (string.compare.casesensitive=false) or by the database collation pushed, so the group of 'abc ' (or abc) is in the rows but not compatible (the database ignores trailing blanks)
+vs   VP  'abd'                    sql     'F'
+vs   VP  'null'                   sql     'F'
+vs   VP  'O'Brien'                sql     'F'
+vs   VP  null                     sql     'D', 'E'
+vs VM items: ' abc', 'a%c', 'a_c', 'abc', 'ABC', 'abc ', 'abd', 'null', 'O'Brien', null
+vs   VM  ' abc'                   memory  'F'
+vs   VM  'a%c'                    memory  'F'
+vs   VM  'a_c'                    memory  'F'
+vs   VM  'abc'                    memory  'A' | values in the rows 'A', 'B' | #83527: the association compares strings exactly; the rows are filtered ignoring case in memory (string.compare.casesensitive=false) or by the database collation pushed, so the group of the other case variant is in the rows but not compatible
+vs   VM  'ABC'                    memory  'B' | values in the rows 'A', 'B' | #83527: the association compares strings exactly; the rows are filtered ignoring case in memory (string.compare.casesensitive=false) or by the database collation pushed, so the group of the other case variant is in the rows but not compatible
+vs   VM  'abc '                   memory  'C'
+vs   VM  'abd'                    memory  'F'
+vs   VM  'null'                   memory  'F'
+vs   VM  'O'Brien'                memory  'F'
+vs   VM  null                     memory  'D', 'E'
+vs GP items: 'A', 'B', 'C', 'D', 'E', 'F'
+vs   GP  'A'                      sql     'abc'
+vs   GP  'B'                      sql     'ABC'
+vs   GP  'C'                      sql     'abc '
+vs   GP  'D'                      sql     null
+vs   GP  'E'                      sql     null
+vs   GP  'F'                      sql     ' abc', 'O'Brien', 'a%c', 'a_c', 'abd', 'null'
+vs GM items: 'A', 'B', 'C', 'D', 'E', 'F'
+vs   GM  'A'                      memory  'abc'
+vs   GM  'B'                      memory  'ABC'
+vs   GM  'C'                      memory  'abc '
+vs   GM  'D'                      memory  null
+vs   GM  'E'                      memory  null
+vs   GM  'F'                      memory  ' abc', 'O'Brien', 'a%c', 'a_c', 'abd', 'null'
+dec VP items: '-2.5', '-1.0E-4', '0', '0.1', '1', '2.4999', '2.5', '2.5001', '100', '1.23456789999E7', null
+dec  VP  '-2.5'                   sql     'F'
+dec  VP  '-1.0E-4'                sql     'C'
+dec  VP  '0'                      sql     'D'
+dec  VP  '0.1'                    sql     'B'
+dec  VP  '1'                      sql     'F'
+dec  VP  '2.4999'                 sql     'F'
+dec  VP  '2.5'                    sql     'A'
+dec  VP  '2.5001'                 sql     'F'
+dec  VP  '100'                    sql     'F'
+dec  VP  '1.23456789999E7'        sql     'F'
+dec  VP  null                     sql     'E'
+dec VM items: '-2.5', '-1.0E-4', '0', '0.1', '1', '2.4999', '2.5', '2.5001', '100', '1.23456789999E7', null
+dec  VM  '-2.5'                   memory  'F'
+dec  VM  '-1.0E-4'                memory  'C'
+dec  VM  '0'                      memory  'D'
+dec  VM  '0.1'                    memory  'B'
+dec  VM  '1'                      memory  'F'
+dec  VM  '2.4999'                 memory  'F'
+dec  VM  '2.5'                    memory  'A'
+dec  VM  '2.5001'                 memory  'F'
+dec  VM  '100'                    memory  'F'
+dec  VM  '1.23456789999E7'        memory  'F'
+dec  VM  null                     memory  'E'
+dec GP items: 'A', 'B', 'C', 'D', 'E', 'F'
+dec  GP  'A'                      sql     '2.5'
+dec  GP  'B'                      sql     '0.1'
+dec  GP  'C'                      sql     '-1.0E-4'
+dec  GP  'D'                      sql     '0'
+dec  GP  'E'                      sql     null
+dec  GP  'F'                      sql     '-2.5', '1', '1.23456789999E7', '100', '2.4999', '2.5001'
+dec GM items: 'A', 'B', 'C', 'D', 'E', 'F'
+dec  GM  'A'                      memory  '2.5'
+dec  GM  'B'                      memory  '0.1'
+dec  GM  'C'                      memory  '-1.0E-4'
+dec  GM  'D'                      memory  '0'
+dec  GM  'E'                      memory  null
+dec  GM  'F'                      memory  '-2.5', '1', '1.23456789999E7', '100', '2.4999', '2.5001'
