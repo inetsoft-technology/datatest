@@ -9,7 +9,7 @@
 | spec | 怎么建表 | 怎么判定 |
 |---|---|---|
 | `WSMultiDB_Spec`（31 个用例） | 每个库一组表 `<库>_<场景>`；多数场景配一张内存版 `<场景>Mem` / `NoSQL` / `Js`（条件或分组放在脚本表达式副本上，join、集合运算关闭合并） | 每张表一个基线，另有 `.plan.txt` 记录是否下推（`exportMergePlan`）；基线按 SQL 语义独立核对过，已知错误的结果保留现状并在用例注释里写 bug 号 |
-| `VSSelPair_Spec`（21 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；聚合用例在 P 和 M 上做同样的聚合；两边各有 selection list、selection tree、range slider（含组合值）、calendar、输入组件（给 ws 变量）、图表（含日期比较）或交叉表，以及表格 | 用例逐项选中列表里的每一项、按区间拖动 slider、或在日历上选日期（走 viewer 的选择服务和日历服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
+| `VSSelPair_Spec`（22 个用例 × 7 个库） | 用例在代码里建 worksheet 和 viewsheet：P 是绑定表（选择下推），M 是同一张表副本上的镜像表、关闭 Merge SQL（选择在内存）；聚合用例在 P 和 M 上做同样的聚合；两边各有 selection list、selection tree、range slider（含组合值）、calendar、输入组件（给 ws 变量）、图表（含日期比较）或交叉表，以及表格 | 用例逐项选中列表里的每一项、按区间拖动 slider、或在日历上选日期（走 viewer 的选择服务和日历服务），比较两边表格的行；差异和与期望值（`EXPECTED`）的不同都要在 `ALLOWED` 里写明原因。每个库一个 `summary.txt` 基线（两边的列表、每项的行、P 是否真的走 SQL） |
 | `WSPair_Spec`（3 个用例 × 7 个库）、`WSPairDst_Spec`（1 个用例 × 7 个库，夏令时） | 每个条件两张表，行相同：`<条件>_<库>` 下推；`<条件>Mem_<库>` 把条件与永不为真的隐藏脚本列条件 OR 起来，整组留在内存 | 用例自己逐对比较：结果必须相同，除非在 `ALLOWED` 里写明原因（bug 号或数据库规则）；白名单里的条目不再有差异时也算失败。每个库一个 `summary.txt` 基线（每对保留的行、是否真的走 SQL） |
 
 ## 2. 用例 × 库
@@ -46,7 +46,7 @@
 | dialectTimestamps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | dialectTimes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 方言 |
 | WSPair_Spec pairDates / pairNumbers / pairStrings，WSPairDst_Spec pairDst | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 成对对照 |
-| VSSelPair_Spec selNull、rangeDates、rangeNumbers、calendar、selAgg、compositeSlider、mixedMerge、chartDate、brush、crosstabTotal、selNumbers、nullMeasures、exclude、inputVar、dateCompare、mv、multiBrush、ownFilter、zoom、xtabDetails、xtabMore | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓（只有内存） | vs 下推计划 |
+| VSSelPair_Spec selNull、rangeDates、rangeNumbers、calendar、selAgg、compositeSlider、mixedMerge、chartDate、brush、crosstabTotal、selNumbers、nullMeasures、exclude、inputVar、dateCompare、mv、multiBrush、ownFilter、zoom、xtabDetails、xtabMore、adhocFilter | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓（只有内存） | vs 下推计划 |
 | clickhouseSamples | 只有 ClickHouse（`default.base_type`） |  |  |  |  |  |  | G8、G11 |
 | h2Samples | 只有 H2（数据源 Access，H2 自带的 ORDERS、CUSTOMERS） |  |  |  |  |  |  | G11 |
 
@@ -147,6 +147,7 @@ selNull 的数据是 `pairStrings1_<库>` 的 VS 列（第 4 节）：abc 两行
 | dateCompare | 图表（按日分组，计数、求和、平均 PRODUCT_ID），TS 和 DT 各 8 种日期比较（`DC_CHARTS`）：标准时段按年、月、周，结束日固定（不用今天），包含或不包含当前时段；month to date、year to date、same day；自定义时段（一天的时段和跨两天的时段）；另有同一张表上两张各带日期比较的图表（`DC_SHARED`） | 每种比较一个 viewsheet；打开后读图表 | 比较重新分组后的每组的值，与 `DC_EXPECTED`（按数据推出）比较；summary 另记条件（每个时段一个 BETWEEN，与区间的条件 AND） |
 | exclude | 图表（brush 的 7 张，另加不带 named group 的 VS）（`EXCLUDE_CHARTS`） | 逐点 exclude（`VSChartZoomService`，exclude = true），另有两个点先后 exclude | exclude 后图表剩下的点和计数（VS、named group 只比较剩下的行数，两边的点按库的大小写规则不同），与按数据推出的期望比较；Top 3 图重新排名，期望单独写出 |
 | multiBrush | brush 的 Month、Month Top 3 带 Others、DEC、VS named group 图表，另加不带 named group 的 VS（`MULTI_BRUSH`） | 同时选中几个点（`Count(...)^INDEX:<行>`，点之间用两个反引号连接）后 brush 和 show details，先逐点点选，再用范围选择（`rangeSelection`，条形图为 `PHYSICAL_RANGE`，同一维度的点合成 ONE_OF，named group 由 `VSAQuery.replaceGroupValues` 展开） | 表格的行、show details 的行，与几个点的行的并集比较；summary 另记表格收到的 brush 条件 |
+| adhocFilter | viewer 的 Filter 加出的 ad hoc 过滤器（产品的 `ComposerAdhocFilterService.addTableFilter` / `addChartFilter`，viewsheet 里有 Selection Container）：nullMeasures 的数据（GRP 分 A、B、C）上表格列 DEC（范围滑块）、GRP（选择列表），图表的 Sum、Average、Count(DEC)、Count(PRODUCT_ID)，Sum、Average 交叉表的单元格（范围滑块，来源为组件本身，`VS_ASSEMBLY`）；selNull 的数据上表格列 VS（选择列表）（`ADHOC_RANGES`、`ADHOC_ITEMS`） | 过滤器加好后连同 viewsheet 存回；每个范围、每项重新打开后选择（滑块按刻度，`slide`） | 表格的行、图表剩下的组、交叉表剩下的组和总计，与按数据推出的期望比较；summary 另记 Selection Container 显示的当前选择 |
 | ownFilter | 同一张 ws 表（P 直接绑定，M 为镜像）上三张图表、两张表格，各带或不带自身的过滤（组件的 Conditions，`OWN_FILTERS`） | 按顺序读取，再在新打开的 viewsheet 里倒序读取 | 每个组件只受自己的过滤，与期望比较；summary 记 ws 表 P 上残留的条件 |
 | zoom | 图表（exclude 的 8 张，`EXCLUDE_CHARTS`） | 逐点 zoom（`VSChartZoomService`，exclude = false：点的条件加到图表自己的查询上，不取反），另有两个点同时 zoom | zoom 后图表剩下的点和计数，与按数据推出的期望比较（`ZOOM_EXPECTED`：zoom 到 Others 后 Top 3 图重新排名） |
 | xtabDetails | 交叉表（brush 的 Month、Month Top 3 带 Others、DEC、VS named group 图表的维度，计数 PRODUCT_ID，带总计，`XTAB_DETAILS`） | 每行的表头单元格、计数单元格和总计做 show details（`BaseTableShowDetailsService.createCrosstabConditions` 生成条件） | 明细的行与该点的行（`BRUSH_CHARTS`）比较，总计为全部行 |
@@ -193,7 +194,7 @@ Informix 不支持 max rows，viewsheet 运行时在绑定表上加的镜像表�
 - JVM 时区由 pom 固定为 Asia/Shanghai（`-Duser.timezone`，与 `test-dbmatrix.yml` 的 `TZ` 相同）：`VSSelPair_Spec` mv 的 epoch 组按时刻构造数据，summary 里的时间和年份随时区变化。
 - 每个 spec 在新的 JVM 里运行（pom 里 `reuseForks=false`）：`WSPairDst_Spec` 把 JVM 时区设成 America/New_York，必须在该 JVM 读任何数据库日期之前设置；中途切换时，之前创建的对象保留旧时区，下推条件会整体偏移，所以不能和其他用例共用 JVM。
 - `WorksheetTest`、`ViewsheetTest` 每分钟刷新打开的 worksheet、viewsheet 的心跳，单个 worksheet 不受 3 分钟限制。有的场景拆成两个 worksheet（`variableTypes2`、`dialectJoins2`，成对对照每类两个）是在此之前做的，保留。
-- `VSSelPair_Spec` 重新打开 viewsheet 时先关闭上一个（`open`），每个用例结束时关闭最后一个（`cleanup`，`ViewsheetTest.closeVS`），并清掉测试上下文里会记录调用的 mock 的调用记录（产品测试配置的 `securityEngine` 每次权限检查都被调用，一个用例一个库约 15 万次）；`DatatestSpringDuplicateFixConfiguration` 的 mock 都是 `stubOnly`。否则整个 spec 在一个 `-Xmx2g` 的 JVM 里放不下（之前停在 inputVar，现在 21 个用例（含 mv）约 15 分钟）。其他模块的长时间运行同样受 `securityEngine` 的影响。
+- `VSSelPair_Spec` 重新打开 viewsheet 时先关闭上一个（`open`），每个用例结束时关闭最后一个（`cleanup`，`ViewsheetTest.closeVS`），并清掉测试上下文里会记录调用的 mock 的调用记录（产品测试配置的 `securityEngine` 每次权限检查都被调用，一个用例一个库约 15 万次）；`DatatestSpringDuplicateFixConfiguration` 的 mock 都是 `stubOnly`。否则整个 spec 在一个 `-Xmx2g` 的 JVM 里放不下（之前停在 inputVar，现在 22 个用例（含 mv）约 18 分钟）。其他模块的长时间运行同样受 `securityEngine` 的影响。
 - bug 修复后：`WSMultiDB_Spec` 更新对应基线和用例注释；`WSPair_Spec`、`VSSelPair_Spec` 删掉 `ALLOWED` 的条目并更新 `summary.txt`。同时更新本文件第 3-5 节。
 - 新增用例或测试点时，在本文件第 2-5 节补上对应的行。
-- `VSSelPair_Spec` 的 worksheet、viewsheet 在运行时建好存进 storage（worksheet `DB/vsSelNull_<库>`、`DB/vsRange<列><单位>[Excl]_<库>`（含数值列）、`DB/vsCalendar<列>_<库>`、`DB/vsInputVar<列>_<库>`、`DB/vsDateCompare<列><序号>_<库>`、`DB/vsMV<组>_<库>`、`DB/vsMultiBrush<序号><表>_<库>`、`DB/vsOwnFilter_<库>`，viewsheet 在根目录：viewsheet 不能存进 worksheet 的 DB 文件夹），不在 zip 里。
+- `VSSelPair_Spec` 的 worksheet、viewsheet 在运行时建好存进 storage（worksheet `DB/vsSelNull_<库>`、`DB/vsRange<列><单位>[Excl]_<库>`（含数值列）、`DB/vsCalendar<列>_<库>`、`DB/vsInputVar<列>_<库>`、`DB/vsDateCompare<列><序号>_<库>`、`DB/vsMV<组>_<库>`、`DB/vsMultiBrush<序号><表>_<库>`、`DB/vsOwnFilter_<库>`、`DB/vsAdhocFilter_<库>`、`DB/vsAdhocFilterVs_<库>`，viewsheet 在根目录：viewsheet 不能存进 worksheet 的 DB 文件夹），不在 zip 里。

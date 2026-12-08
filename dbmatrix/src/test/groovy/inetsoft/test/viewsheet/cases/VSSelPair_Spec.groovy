@@ -2,6 +2,7 @@ package inetsoft.test.viewsheet.cases
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.annotation.JsonSerialize
+import inetsoft.analytic.composition.ViewsheetService
 import inetsoft.graph.data.DataSet
 import inetsoft.mv.data.MVQuery
 import inetsoft.report.TableFilter
@@ -23,6 +24,7 @@ import inetsoft.test.SreeHome
 import inetsoft.test.SreeProperty
 import inetsoft.test.core.DatatestBaseConfiguration
 import inetsoft.test.core.DatatestSpringDuplicateFixConfiguration
+import inetsoft.test.core.MessageTestUtils
 import inetsoft.test.modules.ViewsheetTest
 import inetsoft.test.mv.MaterializedViewResource
 import inetsoft.test.worksheet.cases.WSPair_Spec
@@ -61,6 +63,7 @@ import inetsoft.uql.viewsheet.CheckBoxVSAssembly
 import inetsoft.uql.viewsheet.ComboBoxVSAssembly
 import inetsoft.uql.viewsheet.CompositeTimeInfo
 import inetsoft.uql.viewsheet.CrosstabVSAssembly
+import inetsoft.uql.viewsheet.CurrentSelectionVSAssembly
 import inetsoft.uql.viewsheet.DynamicBindableVSAssembly
 import inetsoft.uql.viewsheet.InputVSAssembly
 import inetsoft.uql.viewsheet.ListBindingInfo
@@ -87,6 +90,7 @@ import inetsoft.uql.viewsheet.graph.VSChartDimensionRef
 import inetsoft.uql.viewsheet.graph.VSChartInfo
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo
+import inetsoft.uql.viewsheet.internal.CurrentSelectionVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.CustomPeriods
 import inetsoft.uql.viewsheet.internal.DateComparisonInfo
 import inetsoft.uql.viewsheet.internal.DateComparisonInterval
@@ -94,7 +98,12 @@ import inetsoft.uql.viewsheet.internal.DatePeriod
 import inetsoft.uql.viewsheet.internal.StandardPeriods
 import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.VSUtil
+import inetsoft.util.ConfigurationContext
 import inetsoft.util.Tool
+import inetsoft.web.composer.vs.objects.controller.ComposerAdhocFilterService
+import inetsoft.web.composer.vs.objects.controller.VSTableService
+import inetsoft.web.composer.vs.objects.event.FilterChartEvent
+import inetsoft.web.composer.vs.objects.event.FilterTableEvent
 import inetsoft.web.json.ThirdPartySupportModule
 import inetsoft.web.json.TimestampMillisSerializer
 import inetsoft.web.viewsheet.controller.table.BaseTableShowDetailsService
@@ -103,6 +112,8 @@ import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent
 import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent
 import inetsoft.web.viewsheet.event.chart.VSChartZoomEvent
+import inetsoft.web.viewsheet.service.CommandDispatcher
+import inetsoft.web.viewsheet.service.CoreLifecycleService
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.ApplicationContext
@@ -4292,5 +4303,337 @@ class VSSelPair_Spec extends Specification {
       ConditionList conds = check { it.getPreConditionList() }
       boolean and = (0..<conds.getSize()).every { it % 2 == 0 || conds.getJunction(it) == JunctionOperator.AND }
       return and ? 'split' : 'memory'
+   }
+   /**
+    * Ad hoc filters (vsAdhocFilter): the filters the viewer adds from a table column, a chart measure or a crosstab
+    * cell (Filter in the menu, ComposerAdhocFilterService.addTableFilter / addChartFilter; the viewsheet needs a
+    * selection container), as [filter, first tick, last tick, expected]. A string column gives a selection list
+    * (selected by item), a number column a range slider on the worksheet table; a chart measure or a crosstab
+    * cell gives a range slider on the component itself (source type VS_ASSEMBLY): its condition is on the
+    * aggregate, a mirror over the chart's grouped table (VSAQuery.mergePostCondition, pushed with it) or the
+    * crosstab's CrossTabFilter (in memory). Data of nullMeasures: GRP A (products 1-4: DEC 2.5, 2.5, 0.1,
+    * -0.0001), B (6-14: 0, 1, 2.4999, 2.5001, -2.5, 100 and 3 NULL), C (15-25: NULL). Expected: the rows of the
+    * table, the groups left in the chart, the groups and grand total of the crosstab (the total of the groups
+    * left). Ticks are values of the slider (DEC and Sum by 2, Average and counts by 1); a range is inclusive at
+    * both ends.
+    */
+   static final List<List<String>> ADHOC_RANGES = [
+      ['table DEC', '-4', '-2', '(1) 10'],
+      ['table DEC', '-2', '0', '(2) 4, 6'],
+      ['table DEC', '0', '2', '(3) 3, 6, 7'],
+      ['table DEC', '2', '4', '(4) 1, 2, 8, 9'],
+      ['table DEC', '98', '100', '(1) 11'],
+      ['table GRP', 'B', null, '(9) 6-14'],
+      ['table GRP', 'C', null, '(11) 15-25'],
+      ['chart Sum(DEC)', '4', '6', "'A'"],
+      ['chart Sum(DEC)', '102', '104', "'B'"],
+      ['chart Average(DEC)', '1', '2', "'A'"],
+      ['chart Average(DEC)', '17', '18', "'B'"],
+      // C has no DEC: its count is 0, its sum and average are NULL
+      ['chart Count(DEC)', '0', '1', "'C'"],
+      ['chart Count(DEC)', '5', '6', "'B'"],
+      ['chart Count(PRODUCT_ID)', '4', '5', "'A'"],
+      ['chart Count(PRODUCT_ID)', '9', '10', "'B'"],
+      ['chart Count(PRODUCT_ID)', '10', '11', "'C'"],
+      ['crosstab Sum(DEC)', '4', '6', "'A' 5.0999, total 5.0999"],
+      ['crosstab Sum(DEC)', '102', '104', "'B' 103.5, total 103.5"],
+      ['crosstab Average(DEC)', '1', '2', "'A' 1.274975, total 1.274975"],
+      ['crosstab Average(DEC)', '17', '18', "'B' 17.25, total 17.25"],
+   ]
+
+   /**
+    * Items of the ad hoc selection list on the VS column (selNull data): label -> expected rows. The blank item
+    * stands for '' (product 6) and NULL (12-25); on Oracle '' is NULL.
+    */
+   static final Map<String, String> ADHOC_ITEMS = [
+      '': '(15) 6, 12-25',
+      'null': '(1) 10',
+   ]
+
+   def 'adhocFilter_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsAdhocFilter_' + db, 'adhocFilter_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+      String name = 'vsAdhocFilter_' + db
+      vt.asset_id = '1^128^__NULL__^' + name
+      String id = null
+      String v = null
+      build(vt, 'pairNumbers1_' + db, 'decEq_' + db, name, (1..25).toList() - 5, { TableAssembly table ->
+         ColumnSelection cols = table.getColumnSelection(false)
+         String dec = ((ExpressionRef) ((ColumnRef) cols.getAttribute(1)).getDataRef()).getExpression()
+         // the PRODUCT_ID column as the expressions of the pair tables write it
+         String pid = (dec =~ /(?i)CASE WHEN (.+?) = 1 THEN/)[0][1]
+         ExpressionRef grp = new ExpressionRef(null, 'GRP')
+         grp.setExpression("CASE WHEN ${pid} <= 4 THEN 'A' WHEN ${pid} <= 14 THEN 'B' ELSE 'C' END")
+         ColumnRef column = new ColumnRef(grp)
+         column.setDataType(XSchema.STRING)
+         cols.addAttribute(column)
+         table.setColumnSelection(cols, false)
+      }, null) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         id = cols.getAttribute(0).getAttribute()
+         v = c.getAttribute()
+         DataRef grp = cols.getAttributes().find { it.getAttribute() == 'GRP' }
+         ChartVSAssembly chart = new ChartVSAssembly(vs, 'C' + t)
+         chart.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+         VSChartDimensionRef dim = new VSChartDimensionRef((DataRef) grp.clone())
+         dim.setGroupColumnValue(grp.getName())
+         chart.getVSChartInfo().addXField(dim)
+         [[v, 'Sum'], [v, 'Average'], [v, 'Count'], [id, 'Count']].each { m ->
+            VSChartAggregateRef agg = new VSChartAggregateRef()
+            agg.setColumnValue(m[0])
+            agg.setFormulaValue(m[1])
+            chart.getVSChartInfo().addYField(agg)
+         }
+         vs.addAssembly(chart)
+
+         // one measure per crosstab: its first value cell is the measure
+         ['Sum', 'Average'].each { formula ->
+            CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, 'X' + formula + t)
+            crosstab.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSCrosstabInfo info = crosstab.getVSCrosstabInfo()
+            info.setDesignRowHeaders([crosstabDim(grp)] as DataRef[])
+            VSAggregateRef agg = new VSAggregateRef()
+            agg.setColumnValue(v)
+            agg.setFormulaValue(formula)
+            info.setDesignAggregates([agg] as DataRef[])
+            info.setRowTotalVisibleValue('true')
+            info.setColTotalVisibleValue('true')
+            vs.addAssembly(crosstab)
+         }
+
+         if(t == 'P') {
+            CurrentSelectionVSAssembly container = new CurrentSelectionVSAssembly(vs, 'SC')
+            CurrentSelectionVSAssemblyInfo info = (CurrentSelectionVSAssemblyInfo) container.getVSAssemblyInfo()
+            info.setAdhocEnabledValue(true)
+            info.setShowCurrentSelectionValue(true)
+            vs.addAssembly(container)
+         }
+      }
+
+      // add the filters as the viewer does, then save the viewsheet with them: each range opens it again
+      Map<String, String> filters = addAdhocFilters(vt, id, v)
+      lines << 'filters: ' + filters.collect { k, n ->
+         def a = sandbox(vt).getViewsheet().getAssembly(n)
+         k + ' = ' + a.getClass().getSimpleName() + ' on ' + a.getTableName() +
+            (a instanceof TimeSliderVSAssembly && a.getSourceType() == SourceInfo.VS_ASSEMBLY ? ' (VS_ASSEMBLY)' : '')
+      }.sort().join(', ')
+
+      ADHOC_RANGES.each { List<String> r ->
+         String key = r[0]
+         String label = r[2] == null ? r[1] : r[1] + '..' + r[2]
+         String kind = key.split(' ')[0]
+         List<String> got = ['P', 'M'].collect { t ->
+            open(vt)
+            ViewsheetSandbox box = sandbox(vt)
+            String filter = filters[key + ' ' + t]
+
+            try {
+               String why = null
+
+               if(r[2] == null) {
+                  SelectionValue item = items(box, filter).values().find { it.getLabel() == r[1] }
+                  why = item == null ? 'no item ' + r[1] : null
+
+                  if(item != null) {
+                     select(vt, filter, item)
+                  }
+               }
+               else {
+                  why = slide(vt, box, filter, r[1], r[2], true)
+               }
+
+               if(why != null) {
+                  return 'no range (' + why + ')'
+               }
+
+               box = sandbox(vt)
+               String comp = kind == 'table' ? 'T' + t : kind == 'chart' ? 'C' + t :
+                  'X' + key.split(' ')[1].replaceAll(/\(.*/, '') + t
+               return kind == 'table' ? ids(box.getVSTableLens(comp, false)) :
+                  kind == 'chart' ? chartGroups((DataSet) box.getData(comp)) :
+                  xtabPoints(box.getVSTableLens(comp, false))
+            }
+            catch(Exception ex) {
+               return error(ex)
+            }
+         }
+
+         ViewsheetSandbox box = sandbox(vt)
+         String path = kind == 'table' ? plan(box, 'P') : kind == 'chart' ? chartPath(box, 'CP') :
+            crosstabPath(box, 'X' + key.split(' ')[1].replaceAll(/\(.*/, '') + 'P')
+         lines << judge(String.format('%-24s %-9s %-7s', key, label, path), 'adhoc:' + key + ' ' + label + '_' + db,
+                        got[0], got[1], r[3], problems)
+         CurrentSelectionVSAssembly container = (CurrentSelectionVSAssembly) box.getViewsheet().getAssembly('SC')
+         // the current selections the container shows (the selections out of it), the ones that are set
+         String[] values = container.getContainerInfo().getOutSelectionValues()
+         lines << '        container: ' + (0..<values.length).findAll { values[it] != '(none)' }.collect { i ->
+            container.getOutSelectionTitles()[i] + ' = ' + values[i]
+         }.join(' | ')
+      }
+
+      // a string column: the filter is a selection list; its blank item ('' and NULL, #82640) and the text 'null'
+      // (#82639), with what the container shows for them
+      String vsName = 'vsAdhocFilterVs_' + db
+      vt.asset_id = '1^128^__NULL__^' + vsName
+      build(vt, 'pairStrings1_' + db, 'vsEq_' + db, vsName, null) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+         if(t == 'P') {
+            CurrentSelectionVSAssembly container = new CurrentSelectionVSAssembly(vs, 'SC')
+            CurrentSelectionVSAssemblyInfo info = (CurrentSelectionVSAssemblyInfo) container.getVSAssemblyInfo()
+            info.setAdhocEnabledValue(true)
+            info.setShowCurrentSelectionValue(true)
+            vs.addAssembly(container)
+         }
+      }
+      Map<String, String> lists = addColumnFilters(vt, 1)
+      lines << 'filters: table VS = ' + ['P', 'M'].collect { t ->
+         def a = sandbox(vt).getViewsheet().getAssembly(lists[t])
+         a.getClass().getSimpleName() + ' on ' + a.getTableName()
+      }.join(', ')
+      ADHOC_ITEMS.each { String label, String expected ->
+         List<String> shown = []
+         List<String> got = ['P', 'M'].collect { t ->
+            open(vt)
+            ViewsheetSandbox box = sandbox(vt)
+            SelectionValue item = items(box, lists[t]).values().find { it.getLabel() == label }
+
+            if(item == null) {
+               return 'no item'
+            }
+
+            select(vt, lists[t], item)
+            box = sandbox(vt)
+            CurrentSelectionVSAssembly container = (CurrentSelectionVSAssembly) box.getViewsheet().getAssembly('SC')
+            String[] values = container.getContainerInfo().getOutSelectionValues()
+            shown << t + ' ' + (0..<values.length).findAll { values[it] != '(none)' }.collect { "'" + values[it] + "'" }
+               .join(', ')
+            return idsOrError(box, 'T' + t)
+         }
+         lines << judge(String.format('%-24s %-9s %-7s', 'table VS', "'" + label + "'", plan(sandbox(vt), 'P')),
+                        'adhoc:table VS ' + label + '_' + db, got[0], got[1], expected, problems)
+         lines << '        container: ' + shown.join(' | ')
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['adhoc:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Add the ad hoc filters of adhocFilter_#db to the open viewsheet through ComposerAdhocFilterService (not a bean
+    * of the test context: built with the context's services; GroupingService is only used to move a filter), and
+    * save the viewsheet with them.
+    * @return filter key ("table DEC P", "chart Sum(DEC) M", "crosstab Average(DEC) P", ...) -> assembly name
+    */
+   private static Map<String, String> addAdhocFilters(ViewsheetTest vt, String id, String v) {
+      open(vt)
+      RuntimeViewsheet rvs = vt.viewsheetResource.getRuntimeViewsheet(vt.principal)
+      ComposerAdhocFilterService service = adhocService()
+      CommandDispatcher dispatcher = MessageTestUtils.createNoOpCommandDispatcher(vt.principal)
+      Viewsheet vs = rvs.getViewsheet()
+      Map<String, String> filters = [:]
+      def added = { String key, Closure call ->
+         Set<String> before = vs.getAssemblies()*.getName() as Set
+         call()
+         List<String> created = vs.getAssemblies()*.getName().findAll { !before.contains(it) }
+         assert created.size() == 1: key + ': created ' + created
+         filters[key] = created[0]
+      }
+
+      ['P', 'M'].each { t ->
+         // the table's columns: PRODUCT_ID, DEC, GRP
+         [[1, 'DEC'], [2, 'GRP']].each { col ->
+            added('table ' + col[1] + ' ' + t) {
+               FilterTableEvent event = new FilterTableEvent()
+               event.setName('T' + t)
+               event.setCol(col[0])
+               event.setRow(0)
+               service.addTableFilter(rvs.getID(), event, vt.principal, LINK_URI, dispatcher)
+            }
+         }
+
+         ['Sum(' + v + ')', 'Average(' + v + ')', 'Count(' + v + ')', 'Count(' + id + ')'].each { measure ->
+            // the key names PRODUCT_ID as written (lower case on MySQL, PostgreSQL, SQL Server, Informix)
+            added('chart ' + measure.replace('(' + id + ')', '(PRODUCT_ID)') + ' ' + t) {
+               FilterChartEvent event = new FilterChartEvent()
+               event.setName('C' + t)
+               event.setColumnName(measure)
+               service.addChartFilter(rvs.getID(), event, vt.principal, LINK_URI, dispatcher)
+            }
+         }
+
+         ['Sum', 'Average'].each { formula ->
+            added('crosstab ' + formula + '(' + v + ') ' + t) {
+               FilterTableEvent event = new FilterTableEvent()
+               event.setName('X' + formula + t)
+               event.setCol(1)
+               event.setRow(1)
+               service.addTableFilter(rvs.getID(), event, vt.principal, LINK_URI, dispatcher)
+            }
+         }
+      }
+
+      AssetUtil.getAssetRepository(false).setSheet(AssetEntry.createAssetEntry(vt.asset_id + ORG),
+                                                   (Viewsheet) vs.clone(), vt.principal, true)
+      return filters
+   }
+
+   /**
+    * ComposerAdhocFilterService, which is not a bean of the test context: built with the context's services
+    * (GroupingService is only used to move a filter)
+    */
+   private static ComposerAdhocFilterService adhocService() {
+      ConfigurationContext ctx = ConfigurationContext.getContext()
+      return new ComposerAdhocFilterService(ctx.getSpringBean(ViewsheetService), ctx.getSpringBean(CoreLifecycleService),
+                                            new VSTableService(null), null)
+   }
+
+   /**
+    * Add the ad hoc filter of column col of the tables TP and TM of the open viewsheet (as the viewer's Filter on a
+    * table header) and save the viewsheet with them.
+    * @return "P" / "M" -> the filter's name
+    */
+   private static Map<String, String> addColumnFilters(ViewsheetTest vt, int col) {
+      open(vt)
+      RuntimeViewsheet rvs = vt.viewsheetResource.getRuntimeViewsheet(vt.principal)
+      ComposerAdhocFilterService service = adhocService()
+      CommandDispatcher dispatcher = MessageTestUtils.createNoOpCommandDispatcher(vt.principal)
+      Viewsheet vs = rvs.getViewsheet()
+      Map<String, String> filters = [:]
+
+      ['P', 'M'].each { t ->
+         Set<String> before = vs.getAssemblies()*.getName() as Set
+         FilterTableEvent event = new FilterTableEvent()
+         event.setName('T' + t)
+         event.setCol(col)
+         event.setRow(0)
+         service.addTableFilter(rvs.getID(), event, vt.principal, LINK_URI, dispatcher)
+         List<String> created = vs.getAssemblies()*.getName().findAll { !before.contains(it) }
+         assert created.size() == 1: 'column ' + col + ' of T' + t + ': created ' + created
+         filters[t] = created[0]
+      }
+
+      AssetUtil.getAssetRepository(false).setSheet(AssetEntry.createAssetEntry(vt.asset_id + ORG),
+                                                   (Viewsheet) vs.clone(), vt.principal, true)
+      return filters
+   }
+
+   /** the link URI the services get (as the viewer's) */
+   private static final String LINK_URI = 'http://localhost:8080/sree'
+
+   /**
+    * the groups of a chart (its first column), sorted
+    */
+   private static String chartGroups(DataSet data) {
+      return (0..<data.getRowCount()).collect { pointKey(data.getData(0, it)) }.sort().join(', ')
    }
 }
