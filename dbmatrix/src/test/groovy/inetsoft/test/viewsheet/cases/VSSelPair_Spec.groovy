@@ -5,7 +5,10 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize
 import inetsoft.analytic.composition.ViewsheetService
 import inetsoft.graph.data.DataSet
 import inetsoft.mv.data.MVQuery
+import inetsoft.report.CellBinding
+import inetsoft.report.TableCellBinding
 import inetsoft.report.TableFilter
+import inetsoft.report.TableLayout
 import inetsoft.report.TableLens
 import inetsoft.report.composition.ChangedAssemblyList
 import inetsoft.report.composition.RuntimeViewsheet
@@ -19,6 +22,7 @@ import inetsoft.report.composition.execution.DataMap
 import inetsoft.report.composition.execution.ViewsheetSandbox
 import inetsoft.report.composition.graph.VSDataSet
 import inetsoft.report.composition.region.ChartConstants
+import inetsoft.report.lens.CalcTableLens
 import inetsoft.test.ConfigurationContextInitializer
 import inetsoft.test.IntegrationTestConfiguration
 import inetsoft.test.SreeHome
@@ -57,6 +61,7 @@ import inetsoft.uql.erm.ExpressionRef
 import inetsoft.uql.schema.UserVariable
 import inetsoft.uql.schema.XSchema
 import inetsoft.uql.viewsheet.AssociatedSelectionVSAssembly
+import inetsoft.uql.viewsheet.CalcTableVSAssembly
 import inetsoft.uql.viewsheet.CalculateRef
 import inetsoft.uql.viewsheet.CalendarVSAssembly
 import inetsoft.uql.viewsheet.ChartVSAssembly
@@ -300,6 +305,16 @@ class VSSelPair_Spec extends Specification {
       put(caseRule + '; ' + trailing, ['Derby', 'SQLServer', 'DB2'], ["drill:vs chart 'G'", "drill:vs chart 'H'"])
       put(caseRule + ' (pushed on MySQL: ABC falls in G)', ['MySQL'], ["drill:vs chart 'G' + 'H'"])
       put(trailing + ' (and on SQL Server ABC in G)', ['Derby', 'SQLServer', 'DB2'], ["drill:vs chart 'G' + 'H'"])
+
+      // calc: keys "calc:<layout> <side>_<db>" (quick path vs script path)
+      String calcOrder = "#83528: the quick path puts ' abc' (leading blank) first, the script path after 'abc '"
+      put(calcOrder, all, ['grp > vs count', 'vs by grp count'].collectMany { l -> ['P', 'M'].collect { 'calc:' + l + ' ' + it } })
+      String calcGroups = calcOrder + '; and the quick path groups like a crosstab, the script path by the exact value: '
+      put(calcGroups + 'in memory abc and ABC are one group', all, ['calc:vs count M'])
+      put(calcGroups + 'Oracle, PostgreSQL group pushed as the script path does', ['Oracle', 'PostgreSQL'],
+          ['calc:vs count P'])
+      put(calcGroups + "pushed by the database collation (MySQL: abc and ABC; Derby, DB2: abc and 'abc '; SQL " +
+          'Server: all three; Informix in memory)', ['MySQL', 'Derby', 'DB2', 'SQLServer', 'Informix'], ['calc:vs count P'])
 
       // ownFilter: keys "own:[back ]<component>_<db>" (#83222, DB2 integer average, fixed: its entries were removed)
 
@@ -4980,6 +4995,162 @@ class VSSelPair_Spec extends Specification {
       lens.moreRows(Integer.MAX_VALUE)
       return (lens.getHeaderRowCount()..<lens.getRowCount()).collect { r ->
          (0..<lens.getColCount()).collect { c -> Object o = lens.getObject(r, c); o == null ? '' : exact(o) }.join('|')
+      }.join(' / ')
+   }
+
+   /**
+    * Freehand (calc) tables (vsCalc): layout -> [set of ASSOC_SETS (data with GRP), columns, cells as [row, col,
+    * binding], expected cells (or null)]. A binding is "group:&lt;column&gt;" (row group g1, or g2 nested in g1 when
+    * written "group:&lt;column&gt;:g1"), "colgroup:&lt;column&gt;" (horizontal, on the root), or
+    * "sum:&lt;formula&gt;:&lt;column&gt;[:&lt;row group&gt;[:&lt;col group&gt;]]"; the column "id" is PRODUCT_ID, "v" the set's
+    * column. Each layout runs on P and on M, on the quick path (the layout as temp crosstabs, CalcTableVSAQuery
+    * .createCrosstabAssemblies, pushed with their GROUP BY on P) and on the script path (a constant formula cell in
+    * the header row: the rows are read and the whole table is computed in memory); the two paths of one side must
+    * give the same cells.
+    */
+   static final Map<String, List> CALCS = [
+      'vs count': ['vs', 2, [[1, 0, 'group:v'], [1, 1, 'sum:Count:id:g1']], null],
+      'grp > vs count': ['vs', 3, [[1, 0, 'group:GRP'], [1, 1, 'group:v:g1'], [1, 2, 'sum:Count:id:g2']], null],
+      'vs by grp count': ['vs', 2, [[0, 1, 'colgroup:GRP'], [1, 0, 'group:v'], [1, 1, 'sum:Count:id:g1:g3']],
+                          null],
+      // DEC by GRP: A = 2.5, 2.5; B = 0.1; C = -0.0001; D = 0; E = NULL; F = 12345678.9999, 1, 2.4999, 2.5001,
+      // -2.5, 100 (products 5, 7-11)
+      'grp dec': ['dec', 3, [[1, 0, 'group:GRP'], [1, 1, 'sum:Sum:v:g1'], [1, 2, 'sum:Average:v:g1']],
+                  '|| / A|5|2.5 / B|0.1|0.1 / C|-0.0001|-0.0001 / D|0|0 / E|| / F|12345782.4999|2057630.41665'],
+   ]
+
+   def 'calc_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsCalcVs_' + db, 'calc_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      ASSOC_SETS.each { String set, List<String> spec ->
+         Map<String, List> layouts = CALCS.findAll { it.value[0] == set }
+         String name = 'vsCalc' + set.capitalize() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name, null, { TableAssembly table -> addGroupColumn(table) }, null) {
+            Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            String id = cols.getAttribute(0).getName()
+            layouts.eachWithIndex { e, n ->
+               [false, true].each { script ->
+                  CalcTableVSAssembly calc = new CalcTableVSAssembly(vs, 'K' + n + (script ? 'S' : 'Q') + t)
+                  calc.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+                  TableLayout layout = calc.getTableLayout()
+                  layout.setColCount(e.value[1] + 1)
+                  e.value[2].each { cell ->
+                     layout.setCellBinding(cell[0], cell[1], calcBinding(cell[2], id, c.getName()))
+                  }
+
+                  if(script) {
+                     // a constant in the header row: forces the script path, no other cell depends on it
+                     layout.setCellBinding(0, e.value[1], new TableCellBinding(CellBinding.BIND_FORMULA, '1'))
+                  }
+
+                  vs.addAssembly(calc)
+               }
+            }
+         }
+
+         open(vt)
+         ViewsheetSandbox box = sandbox(vt)
+         layouts.eachWithIndex { e, n ->
+            ['P', 'M'].each { t ->
+               List<String> got = ['Q', 'S'].collect { path ->
+                  try {
+                     return calcCells(box.getVSTableLens('K' + n + path + t, false))
+                  }
+                  catch(Exception ex) {
+                     return error(ex)
+                  }
+               }
+               lines << judge(String.format('%-16s %s', e.key, t), 'calc:' + e.key + ' ' + t + '_' + db, got[0],
+                              got[1], e.value[3], problems, 'quick path', 'script path')
+            }
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['calc:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * Add the SQL expression column GRP of ASSOC_SETS to a pair table: A = products 1, 2; B = 3; C = 4; D = 6;
+    * E = 12-25; F = the others.
+    */
+   private static void addGroupColumn(TableAssembly table) {
+      ColumnSelection cols = table.getColumnSelection(false)
+      String expr = ((ExpressionRef) ((ColumnRef) cols.getAttribute(1)).getDataRef()).getExpression()
+      // the PRODUCT_ID column as the expressions of the pair tables write it
+      String pid = (expr =~ /(?i)CASE WHEN (.+?) = 1 THEN/)[0][1]
+      ExpressionRef grp = new ExpressionRef(null, 'GRP')
+      grp.setExpression("CASE WHEN ${pid} <= 2 THEN 'A' WHEN ${pid} = 3 THEN 'B' WHEN ${pid} = 4 THEN 'C' " +
+                        "WHEN ${pid} = 6 THEN 'D' WHEN ${pid} >= 12 THEN 'E' ELSE 'F' END")
+      ColumnRef column = new ColumnRef(grp)
+      column.setDataType(XSchema.STRING)
+      cols.addAttribute(column)
+      table.setColumnSelection(cols, false)
+   }
+
+   /**
+    * a cell binding of CALCS (written as the layout converter writes it, CalcTableVSAQueryPathAgreementTest)
+    */
+   private static TableCellBinding calcBinding(String text, String id, String v) {
+      List<String> parts = text.split(':') as List<String>
+      Closure<String> column = { String c -> c == 'id' ? id : c == 'v' ? v : c }
+
+      if(parts[0] == 'group') {
+         TableCellBinding b = TableCellBinding.getGroupBinding(column(parts[1]))
+         b.setCellName(parts.size() > 2 ? 'g2' : 'g1')
+
+         if(parts.size() > 2) {
+            b.setRowGroup(parts[2])
+         }
+
+         return b
+      }
+
+      if(parts[0] == 'colgroup') {
+         TableCellBinding b = TableCellBinding.getGroupBinding(column(parts[1]))
+         b.setCellName('g3')
+         b.setExpansion(TableCellBinding.EXPAND_H)
+         b.setColGroup(CalcTableLens.ROOT_GROUP)
+         return b
+      }
+
+      TableCellBinding b = new TableCellBinding(CellBinding.BIND_COLUMN, column(parts[2]))
+      b.setBType(CellBinding.SUMMARY)
+      b.setFormula(parts[1])
+      b.setRowGroup(parts[3])
+
+      if(parts.size() > 4) {
+         b.setColGroup(parts[4])
+      }
+
+      return b
+   }
+
+   /**
+    * the cells of a calc table without its last column (empty on the quick path, the constant formula cell on the
+    * script path), cells joined by "|", rows by " / " (numbers exact, null empty)
+    */
+   private static String calcCells(TableLens lens) {
+      lens.moreRows(Integer.MAX_VALUE)
+      return (0..<lens.getRowCount()).collect { r ->
+         (0..<lens.getColCount() - 1).collect { c ->
+            Object o = lens.getObject(r, c)
+            o == null ? '' : exact(o)
+         }.join('|')
       }.join(' / ')
    }
 }

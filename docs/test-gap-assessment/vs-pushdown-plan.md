@@ -213,6 +213,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 - Embedded 数据源只在内存执行，风险是混合类型的比较器（#82263、#82264），归入 stylebi 单测（ws-next-todo 8a），不在本计划内。
 - Calc 表（`CalcTableVSAQuery`）有两条路径：quick 路径把布局（分组单元格、汇总单元格）转成一张或几张临时交叉表（`createCrosstabAssemblies`），按交叉表下推（`pushDownAggregate`，见 2.5），多张交叉表的结果再按表头值拼回；layout 里有公式单元格时走 script 路径，读明细，整张表在内存计算。`isPushDownFormula`（:1302-1345，两列公式、带 N 的公式为否）只决定日期列（None 级别）在结果里按什么名字查找。
 - 产品单测 `CalcTableVSAQueryPathAgreementTest` 在嵌入数据上比较两条路径（NULL 与 `''` 分组、嵌套分组、列方向分组、#82972 的多位小数分组值）。缺的是数据库一侧：quick 路径的 GROUP BY 下推按库的排序规则、类型和精度分组，script 路径在内存分组；多张临时交叉表拼回时，库返回的分组值（大小写、尾部空格的变体）能否对上。样板：同一个布局跑两次，一次只有分组和汇总（quick，下推），一次加一个常量公式单元格（强制 script，内存），在 7 个库的 VS、DEC 数据上比较，`TableLayout`、`TableCellBinding` 按产品单测的写法在代码里建。
+- **已确认**（`calc`，#83528）：字符串分组上两条路径不同：quick 路径按交叉表的规则分组（内存不区分大小写，abc 与 ABC 一组；下推按库的排序规则：MySQL 合并大小写，Derby、DB2 合并尾部空格，SQL Server 都合并），script 路径按精确值；quick 路径把前导空格的 ' abc' 排在最前，script 路径排在 'abc ' 之后（7 个库，P 和 M；与 JVM 语言无关）。DEC 的 Sum、Average 按组两条路径都与期望一致；NULL 与 `''` 两条路径都是一个空白组。
 
 ### 2.11 表格列过滤（ad hoc filter）与 Selection Container
 
@@ -293,6 +294,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | vsInputVar（已完成：`VSSelPair_Spec.inputVar`） | Combo、Radio、Check Box、Text Input、Slider、Spinner 给变量，列为 DECIMAL、BIGINT、DATE、TIMESTAMP；Check Box 接 `one of` | 见 2.7 |
 | vsDateCompare（已完成：`VSSelPair_Spec.dateCompare`） | 日期比较：标准时段、to date、same day、自定义时段，TIMESTAMP 与 DATE 列，结束日固定；同一张表上两张图表 | 见 2.8 |
 | vsMultiBrush（已完成：`VSSelPair_Spec.multiBrush`） | brush 的 4 张图加不带 named group 的 VS 图，几个点同时 brush、show details，点选和范围选择 | 见 2.6 |
+| vsCalc（已完成：`VSSelPair_Spec.calc`） | Calc 表的四个布局，quick 路径与 script 路径 | 见 2.10 |
 | vsDrill（已完成：`VSSelPair_Spec.drill`） | 图表、交叉表上向下钻取（年份、NULL、两个年份、named group），再向上钻取 | 见 2.12 |
 | vsAssoc（已完成：`VSSelPair_Spec.assoc`） | 同一张 ws 表上两张列表（VS 或 DEC，加 GRP），逐项选择，读另一张的关联状态 | 见 2.13 |
 | vsAdhocFilter（已完成：`VSSelPair_Spec.adhocFilter`） | 表格列、图表度量、交叉表单元格上的 ad hoc 过滤器，Selection Container 的当前选择 | 见 2.11 |
@@ -302,13 +304,12 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 | vsXtabMore（已完成：`VSSelPair_Spec.xtabMore`） | 交叉表的 named group、行和列上的日期级别、DEC 的总计、按值排序加 Top N | 见 2.5 |
 | vsMV（已完成：`VSSelPair_Spec.mv`） | selNull、selNumbers、rangeDates、chartDate、nullMeasures 的数据上，以及运行时加的 1970、2038、2106 前后的时间戳和日期，同一 viewsheet 不用与用 MV 各跑一遍 | 见 2.9 |
 
-vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum、vsSelAgg、vsChartDate、vsBrush、vsCrosstabTotal、vsExclude、vsInputVar、vsDateCompare、vsMV、vsMultiBrush、vsOwnFilter、vsZoom、vsXtabDetails、vsXtabMore、vsAdhocFilter、vsAssoc、vsDrill 已完成；selNumbers 加了 selection tree，nullMeasures 加了 Median、Mode、Variance、StandardDeviation。M 一侧（Merge SQL = false 的镜像）上，绑定的 ws 聚合表、图表和交叉表自己的聚合都在内存执行（vsSelAgg、vsChartDate、vsCrosstabTotal 确认）；图表的执行路径用 `ChartVSAQuery` 生成的表检查。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
+vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetResource.applySelection`）和 viewsheet 心跳。vsRangeTs、vsCalendar、vsRangeNum、vsSelAgg、vsChartDate、vsBrush、vsCrosstabTotal、vsExclude、vsInputVar、vsDateCompare、vsMV、vsMultiBrush、vsOwnFilter、vsZoom、vsXtabDetails、vsXtabMore、vsAdhocFilter、vsAssoc、vsDrill、vsCalc 已完成；selNumbers 加了 selection tree，nullMeasures 加了 Median、Mode、Variance、StandardDeviation。M 一侧（Merge SQL = false 的镜像）上，绑定的 ws 聚合表、图表和交叉表自己的聚合都在内存执行（vsSelAgg、vsChartDate、vsCrosstabTotal 确认）；图表的执行路径用 `ChartVSAQuery` 生成的表检查。vs 的比较和白名单在 `VSSelPair_Spec.judge` 里共用；与 `WSPair_Spec` 的判定规则相同但输入不同（ws 比较导出文件，vs 比较行号串），暂不抽到 commons，等第三个使用方出现时再做。
 
 **后续项**（风险与上面的样板相同，样板做完后再补）：
 
 - 选择列表中时间戳丢毫秒、TIME 列按秒取区间（2.1）。
 - pre 条件复制到子查询表。
-- Calc 表公式（2.10）。
 
 **暂不覆盖**：ClickHouse（等数据扩充）；数据库会话时区与 JVM 时区不同、夏令时（测试环境没有这样的服务器库）。
 
@@ -320,7 +321,7 @@ vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetRe
 |---|---|---|---|
 | 界面取值转成条件值时的类型（double、字符串）；PostgreSQL 对类型最严，要必测 | 数值 slider（#82645，已修）；聚合列上的选择列表（#82976，部分修复，REAL 聚合回归）；数值 SQL 表达式列上的选择（#83026，已修）；列类型 float、值为 double 时选择被丢掉（#83028，已修）；brush 整数值点（#83007，已修）；brush 小数点 ±0.0001（#83008，已修）；BIGINT 列表输入组件的项在浏览器里按 double 取整（#83268，已修）；Text Input 给数值变量是 String（#83269，已修）；Oracle 上 2^53 的行变成 Double，内存与 Long 2^53+1 相等（#83522） | 日期 slider、日历的边界；物理数值列上的选择；数值列上的 selection tree（REAL 同 #83055，2^53+1 见 #83027）；表格列过滤和图表、交叉表聚合值上的 ad hoc 范围（`adhocFilter`） | |
 | `''` 与 NULL | 选择列表、selection tree 的空白项（#82640，已修）；named group 的空值成员（#83009，已修）；组合 slider 第一列为 `''` 的刻度（#82974，已修）；内存 is null 匹配 `''`（#82547，ws）；exclude 含空白成员的 named group（#83179、#83180，已修）；范围选择含空白成员的 named group（#83441，已修）；Combo 空白项是字符串 `''`（#83521）；MV 把 `''` 存成 NULL，明细显示 null（#83416 备注） | 图表、交叉表的 NULL 组；exclude、zoom 空值点；交叉表的 named group 和 show details；ad hoc 列表的空白项和文本 'null'，Selection Container 的当前选择显示（`adhocFilter`） | |
-| 排序规则（大小写、尾部空格、标点） | 组合 slider 的字符串区间（#82975，已修）；选择组件之间的关联状态（#83527）；选择列表的 DISTINCT、分组（数据库规则，#82382）；用 MV 时字符串 = 精确匹配（#83416，待答复） | 日期、数值的区间 | 按值排序加 Top N（下推按库规则分组，数据库规则） |
+| 排序规则（大小写、尾部空格、标点） | 组合 slider 的字符串区间（#82975，已修）；选择组件之间的关联状态（#83527）；Calc 表 quick 与 script 路径的分组和行序（#83528）；选择列表的 DISTINCT、分组（数据库规则，#82382）；用 MV 时字符串 = 精确匹配（#83416，待答复） | 日期、数值的区间 | 按值排序加 Top N（下推按库规则分组，数据库规则） |
 | 日期函数下推 | WeekOfYear（#82200，已修）；SQL Server DATE 列的 Week（#83278，已修）；Derby HourOfDay 的 NULL（#82978，已修）；交叉表聚合不下推时日期级别失效（#83022，已修） | 年、季、月、周、日、时等其他级别，图表和 brush；交叉表行和列上的日期级别（`xtabMore`）；钻取的 drill filter（年在 WHERE 里，`drill`）；用 MV 时日期级别在 Java 里算，与期望一致（`mv`） | |
 | 大数与精度 | BIGINT 求和超过 2^53 的选中（#82976，已修）；超过 2^53 的列表项合并（#83027，已修）；MySQL、PostgreSQL 上 BIGINT 平均读错（#82977，ws 层，已修）；MV 里 BIGINT 按 double（#82941，已修：这样的表不用 MV）、REAL 的项是扩成的 double 且选中后没有行（#83426）、时间戳只到秒和 Oracle DATE 丢时分秒（#83422） | INT 求和超过 2^31；DECIMAL(12,4) 的 Sum、Average、Min、Max 和总计（`xtabMore`）；用 MV 时 INT、DECIMAL 的项和选择，时间戳、日期按整日、整时、整月、整年的范围选择 | |
 | 聚合遇到 NULL 度量 | | 计数、去重计数、和、平均、最小、最大、Median、Mode、Variance、StandardDeviation，全为 NULL 的组，总计（`nullMeasures`）；用 MV 时同样正确（`mv`）；聚合值上的过滤：聚合为 NULL 的组不落入范围，计数 0 可选（`adhocFilter`） | 百分位等其他公式；NULL 在维度和度量上同时出现 |
@@ -329,4 +330,3 @@ vsSelNull 已带出执行路径检查、选择服务调用（`RuntimeViewsheetRe
 
 - Informix 上 viewsheet 的选择不下推，是否为预期行为（#82642，待开发答复）。
 - Informix 上 vs 的选择从不下推（#82642），这批样板在 Informix 上只测到内存一侧；对 Informix 的下推结论都来自 worksheet 的成对对照。
-- 还没有样板的交互：Calc 表（见“后续项”）。
