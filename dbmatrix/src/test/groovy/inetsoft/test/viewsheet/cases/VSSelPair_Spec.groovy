@@ -15,6 +15,7 @@ import inetsoft.report.composition.RuntimeViewsheet
 import inetsoft.report.composition.execution.AbstractCrosstabVSAQuery
 import inetsoft.report.composition.execution.AssetQuery
 import inetsoft.report.composition.execution.AssetQuerySandbox
+import inetsoft.report.composition.execution.CalcTableVSAQuery
 import inetsoft.report.composition.execution.ChartVSAQuery
 import inetsoft.report.composition.execution.CrosstabVSAQuery
 import inetsoft.report.composition.execution.CubeVSAQuery
@@ -136,10 +137,12 @@ import org.springframework.test.context.ContextConfiguration
 import spock.lang.Shared
 import spock.lang.Specification
 
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.math.RoundingMode
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Viewsheet selections, pushed / in-memory pairs (docs/test-gap-assessment/vs-pushdown-plan.md, section 5).
@@ -315,6 +318,12 @@ class VSSelPair_Spec extends Specification {
           ['calc:vs count P'])
       put(calcGroups + "pushed by the database collation (MySQL: abc and ABC; Derby, DB2: abc and 'abc '; SQL " +
           'Server: all three; Informix in memory)', ['MySQL', 'Derby', 'DB2', 'SQLServer', 'Informix'], ['calc:vs count P'])
+      // calcrows: the sorted rows against the expected (exact) groups; only the groups of the quick path differ
+      String calcRows = '#83528: the quick path groups like a crosstab, the script path (and the expected rows) by ' +
+         'the exact value: '
+      put(calcRows + 'in memory abc and ABC are one group', all, ['calcrows:vs count M'])
+      put(calcRows + "pushed by the database collation (MySQL: abc and ABC; Derby, DB2: abc and 'abc '; SQL Server: " +
+          'all three; Informix in memory)', ['MySQL', 'Derby', 'DB2', 'SQLServer', 'Informix'], ['calcrows:vs count P'])
 
       // ownFilter: keys "own:[back ]<component>_<db>" (#83222, DB2 integer average, fixed: its entries were removed)
 
@@ -5000,19 +5009,27 @@ class VSSelPair_Spec extends Specification {
 
    /**
     * Freehand (calc) tables (vsCalc): layout -> [set of ASSOC_SETS (data with GRP), columns, cells as [row, col,
-    * binding], expected cells (or null)]. A binding is "group:&lt;column&gt;" (row group g1, or g2 nested in g1 when
+    * binding], expected cells (rows in any order after the header row)]. A binding is "group:&lt;column&gt;" (row group g1, or g2 nested in g1 when
     * written "group:&lt;column&gt;:g1"), "colgroup:&lt;column&gt;" (horizontal, on the root), or
     * "sum:&lt;formula&gt;:&lt;column&gt;[:&lt;row group&gt;[:&lt;col group&gt;]]"; the column "id" is PRODUCT_ID, "v" the set's
     * column. Each layout runs on P and on M, on the quick path (the layout as temp crosstabs, CalcTableVSAQuery
     * .createCrosstabAssemblies, pushed with their GROUP BY on P) and on the script path (a constant formula cell in
     * the header row: the rows are read and the whole table is computed in memory); the two paths of one side must
-    * give the same cells.
+    * give the same cells in the same order ("calc:"), and their rows must be the expected ones ("calcrows:", the data
+    * rows sorted). The path is checked through createCrosstabAssemblies (calcPath).
+    * The data (ASSOC_SETS): VS abc 1, 2; ABC 3; 'abc ' 4; ' abc' 5; '' 6 (NULL on Oracle); a%c 7; a_c 8;
+    * O'Brien 9; 'null' 10; abd 11; NULL 12-25; GRP A = 1, 2; B = 3; C = 4; D = 6; E = 12-25; F = the others.
     */
    static final Map<String, List> CALCS = [
-      'vs count': ['vs', 2, [[1, 0, 'group:v'], [1, 1, 'sum:Count:id:g1']], null],
-      'grp > vs count': ['vs', 3, [[1, 0, 'group:GRP'], [1, 1, 'group:v:g1'], [1, 2, 'sum:Count:id:g2']], null],
+      // the blank group is '' and NULL (6, 12-25); the groups by the exact value
+      'vs count': ['vs', 2, [[1, 0, 'group:v'], [1, 1, 'sum:Count:id:g1']],
+         "| / |15 /  abc|1 / a%c|1 / a_c|1 / abc|2 / ABC|1 / abc |1 / abd|1 / null|1 / O'Brien|1"],
+      'grp > vs count': ['vs', 3, [[1, 0, 'group:GRP'], [1, 1, 'group:v:g1'], [1, 2, 'sum:Count:id:g2']],
+         "|| / A|abc|2 / B|ABC|1 / C|abc |1 / D||1 / E||14 / F| abc|1 / F|a%c|1 / F|a_c|1 / F|abd|1 / F|null|1 / " +
+         "F|O'Brien|1"],
       'vs by grp count': ['vs', 2, [[0, 1, 'colgroup:GRP'], [1, 0, 'group:v'], [1, 1, 'sum:Count:id:g1:g3']],
-                          null],
+         "|A|B|C|D|E|F / ||||1|14| /  abc||||||1 / a%c||||||1 / a_c||||||1 / abc|2||||| / ABC||1|||| / " +
+         "abc |||1||| / abd||||||1 / null||||||1 / O'Brien||||||1"],
       // DEC by GRP: A = 2.5, 2.5; B = 0.1; C = -0.0001; D = 0; E = NULL; F = 12345678.9999, 1, 2.4999, 2.5001,
       // -2.5, 100 (products 5, 7-11)
       'grp dec': ['dec', 3, [[1, 0, 'group:GRP'], [1, 1, 'sum:Sum:v:g1'], [1, 2, 'sum:Average:v:g1']],
@@ -5056,6 +5073,13 @@ class VSSelPair_Spec extends Specification {
          ViewsheetSandbox box = sandbox(vt)
          layouts.eachWithIndex { e, n ->
             ['P', 'M'].each { t ->
+               // the table without a formula cell must run on the quick path, the other on the script path
+               List<String> paths = ['Q', 'S'].collect { path -> calcPath(box, 'K' + n + path + t) }
+
+               if(!paths[0].startsWith('quick') || paths[1] != 'script') {
+                  problems << e.key + ' ' + t + ': paths ' + paths + ', expected quick and script'
+               }
+
                List<String> got = ['Q', 'S'].collect { path ->
                   try {
                      return calcCells(box.getVSTableLens('K' + n + path + t, false))
@@ -5064,8 +5088,11 @@ class VSSelPair_Spec extends Specification {
                      return error(ex)
                   }
                }
-               lines << judge(String.format('%-16s %s', e.key, t), 'calc:' + e.key + ' ' + t + '_' + db, got[0],
-                              got[1], e.value[3], problems, 'quick path', 'script path')
+               lines << judge(String.format('%-16s %s %s', e.key, t, paths[0]), 'calc:' + e.key + ' ' + t + '_' + db,
+                              got[0], got[1], null, problems, 'quick path', 'script path')
+               lines << judge(String.format('%-16s %s rows', e.key, t), 'calcrows:' + e.key + ' ' + t + '_' + db,
+                              sortedRows(got[0]), sortedRows(got[1]), sortedRows(e.value[3]), problems,
+                              'quick path', 'script path')
             }
          }
       }
@@ -5073,7 +5100,7 @@ class VSSelPair_Spec extends Specification {
       File summary = vt.createExportFileByCase('summary', null, '.txt')
       summary.text = lines.join('\n') + '\n'
       println lines.join('\n')
-      unjudged(db, ['calc:'], problems)
+      unjudged(db, ['calc:', 'calcrows:'], problems)
       problems.each { println 'PROBLEM ' + it }
 
       expect:
@@ -5138,6 +5165,42 @@ class VSSelPair_Spec extends Specification {
       }
 
       return b
+   }
+
+   /**
+    * The path a calc table runs on, as CalcTableVSAQuery.getTableLens decides it: "quick (&lt;crosstab paths&gt;)"
+    * when the layout converts to temp crosstabs (createCrosstabAssemblies, the path of each as crosstabPath gives
+    * it), otherwise "script". The temp crosstabs are removed again.
+    */
+   private static String calcPath(ViewsheetSandbox box, String name) {
+      CalcTableVSAQuery query = new CalcTableVSAQuery(box, name, false)
+      Method next = CalcTableVSAQuery.getDeclaredMethod('nextInvocationId')
+      Method create = CalcTableVSAQuery.getDeclaredMethod('createCrosstabAssemblies', CalcTableVSAssembly, List,
+                                                          AtomicInteger, long)
+      Method remove = CalcTableVSAQuery.getDeclaredMethod('removeTempAssembly', String, long)
+      [next, create, remove]*.setAccessible(true)
+      long id = (long) next.invoke(null)
+      CalcTableVSAssembly copy = (CalcTableVSAssembly) box.getViewsheet().getAssembly(name).clone()
+
+      try {
+         List<CrosstabVSAssembly> crosstabs = (List<CrosstabVSAssembly>) create.invoke(query, copy, [], new AtomicInteger(), id)
+         return crosstabs ? 'quick (' + crosstabs.collect { crosstabPath(box, it.getName()) }.join(', ') + ')' :
+            'script'
+      }
+      catch(InvocationTargetException ex) {
+         return 'script (' + ex.getCause().getClass().getSimpleName() + ')'
+      }
+      finally {
+         remove.invoke(query, name, id)
+      }
+   }
+
+   /**
+    * cells as calcCells() writes them with the rows after the header row sorted
+    */
+   private static String sortedRows(String cells) {
+      List<String> rows = cells.split(' / ') as List<String>
+      return ([rows[0]] + rows.drop(1).sort()).join(' / ')
    }
 
    /**

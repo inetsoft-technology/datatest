@@ -213,7 +213,7 @@ viewsheet 的数据最终来自 worksheet 表。vs 组件产生的条件、聚�
 - Embedded 数据源只在内存执行，风险是混合类型的比较器（#82263、#82264），归入 stylebi 单测（ws-next-todo 8a），不在本计划内。
 - Calc 表（`CalcTableVSAQuery`）有两条路径：quick 路径把布局（分组单元格、汇总单元格）转成一张或几张临时交叉表（`createCrosstabAssemblies`），按交叉表下推（`pushDownAggregate`，见 2.5），多张交叉表的结果再按表头值拼回；layout 里有公式单元格时走 script 路径，读明细，整张表在内存计算。`isPushDownFormula`（:1302-1345，两列公式、带 N 的公式为否）只决定日期列（None 级别）在结果里按什么名字查找。
 - 产品单测 `CalcTableVSAQueryPathAgreementTest` 在嵌入数据上比较两条路径（NULL 与 `''` 分组、嵌套分组、列方向分组、#82972 的多位小数分组值）。缺的是数据库一侧：quick 路径的 GROUP BY 下推按库的排序规则、类型和精度分组，script 路径在内存分组；多张临时交叉表拼回时，库返回的分组值（大小写、尾部空格的变体）能否对上。样板：同一个布局跑两次，一次只有分组和汇总（quick，下推），一次加一个常量公式单元格（强制 script，内存），在 7 个库的 VS、DEC 数据上比较，`TableLayout`、`TableCellBinding` 按产品单测的写法在代码里建。
-- **已确认**（`calc`，#83528）：字符串分组上两条路径不同：quick 路径按交叉表的规则分组（内存不区分大小写，abc 与 ABC 一组；下推按库的排序规则：MySQL 合并大小写，Derby、DB2 合并尾部空格，SQL Server 都合并），script 路径按精确值；quick 路径把前导空格的 ' abc' 排在最前，script 路径排在 'abc ' 之后（7 个库，P 和 M；与 JVM 语言无关）。DEC 的 Sum、Average 按组两条路径都与期望一致；NULL 与 `''` 两条路径都是一个空白组。
+- **已确认**（`calc`，#83528）：字符串分组上两条路径不同：quick 路径按交叉表的规则分组（内存不区分大小写，abc 与 ABC 一组；下推按库的排序规则：MySQL 合并大小写，Derby、DB2 合并尾部空格，SQL Server 都合并），script 路径按精确值；quick 路径把前导空格的 ' abc' 排在最前，script 路径排在 'abc ' 之后（7 个库，P 和 M；与 JVM 语言无关）。DEC 的 Sum、Average 按组两条路径都与期望一致；NULL 与 `''` 两条路径都是一个空白组。路径（`createCrosstabAssemblies` 检查）：计数的布局在 P 上下推 GROUP BY（sql），Sum 加 Average 的临时交叉表只用 SQL 读行（rows，聚合在内存），Informix 在内存（#82642）。
 
 ### 2.11 表格列过滤（ad hoc filter）与 Selection Container
 
