@@ -18,6 +18,7 @@ import inetsoft.report.composition.execution.CubeVSAQuery
 import inetsoft.report.composition.execution.DataMap
 import inetsoft.report.composition.execution.ViewsheetSandbox
 import inetsoft.report.composition.graph.VSDataSet
+import inetsoft.report.composition.region.ChartConstants
 import inetsoft.test.ConfigurationContextInitializer
 import inetsoft.test.IntegrationTestConfiguration
 import inetsoft.test.SreeHome
@@ -64,6 +65,7 @@ import inetsoft.uql.viewsheet.ComboBoxVSAssembly
 import inetsoft.uql.viewsheet.CompositeTimeInfo
 import inetsoft.uql.viewsheet.CrosstabVSAssembly
 import inetsoft.uql.viewsheet.CurrentSelectionVSAssembly
+import inetsoft.uql.viewsheet.DrillFilterVSAssembly
 import inetsoft.uql.viewsheet.DynamicBindableVSAssembly
 import inetsoft.uql.viewsheet.InputVSAssembly
 import inetsoft.uql.viewsheet.ListBindingInfo
@@ -100,6 +102,7 @@ import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.VSUtil
 import inetsoft.util.ConfigurationContext
 import inetsoft.util.Tool
+import inetsoft.web.binding.service.VSBindingService
 import inetsoft.web.composer.vs.objects.controller.ComposerAdhocFilterService
 import inetsoft.web.composer.vs.objects.controller.VSTableService
 import inetsoft.web.composer.vs.objects.event.FilterChartEvent
@@ -112,6 +115,13 @@ import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
 import inetsoft.web.viewsheet.event.chart.VSChartBrushEvent
 import inetsoft.web.viewsheet.event.chart.VSChartShowDetailsEvent
 import inetsoft.web.viewsheet.event.chart.VSChartZoomEvent
+import inetsoft.web.viewsheet.handler.DrillHandler
+import inetsoft.web.viewsheet.handler.VSDrillHandler
+import inetsoft.web.viewsheet.handler.chart.VSChartDrillHandler
+import inetsoft.web.viewsheet.handler.crosstab.CrosstabDrillHandler
+import inetsoft.web.viewsheet.model.ChartDrillFilterAction
+import inetsoft.web.viewsheet.model.CrosstabDrillFilterAction
+import inetsoft.web.viewsheet.model.RuntimeViewsheetRef
 import inetsoft.web.viewsheet.service.CommandDispatcher
 import inetsoft.web.viewsheet.service.CoreLifecycleService
 import org.mockito.Mockito
@@ -283,6 +293,13 @@ class VSSelPair_Spec extends Specification {
       mbrush(caseRule, all - 'SQLServer', ['', 'range '], "'H' + 'null'")
       mbrush(caseRule + "; SQL Server also ignores trailing blanks, so H matches 'abc ' too", ['SQLServer'],
              ['', 'range '], "'H' + 'null'")
+
+      // drill: keys "drill:<set> <component> <points>_<db>"; the drill filter of a named group is its members on the
+      // column (BaseDrillHandler.replaceNamedGroup), so the rules of brush vs named group apply
+      put(caseRule, ['Oracle', 'MySQL', 'PostgreSQL', 'Informix'], ["drill:vs chart 'G'", "drill:vs chart 'H'"])
+      put(caseRule + '; ' + trailing, ['Derby', 'SQLServer', 'DB2'], ["drill:vs chart 'G'", "drill:vs chart 'H'"])
+      put(caseRule + ' (pushed on MySQL: ABC falls in G)', ['MySQL'], ["drill:vs chart 'G' + 'H'"])
+      put(trailing + ' (and on SQL Server ABC in G)', ['Derby', 'SQLServer', 'DB2'], ["drill:vs chart 'G' + 'H'"])
 
       // ownFilter: keys "own:[back ]<component>_<db>" (#83222, DB2 integer average, fixed: its entries were removed)
 
@@ -4745,5 +4762,224 @@ class VSSelPair_Spec extends Specification {
       }
 
       return values.join(', ')
+   }
+
+   /**
+    * Drill down on points (vsDrill), as the viewer's Drill Down on a selection (VSChartDrillActionService /
+    * CrosstabDrillActionService -> VSDrillHandler.processDrillAction): the point's condition becomes a drill filter
+    * (BaseDrillHandler, points of one field joined with OR, a named group as its members on the column) that
+    * VSAQuery.applySharedCondition adds with AND to the pre conditions of every component on the same worksheet
+    * table; the drilled component and the others on that table go to the next level (Year -> QuarterOfYear; a
+    * string dimension has none and keeps its level). Drill up removes the filter. Set -> [sheet, table, drills as
+    * [component, points (UP: then drill up), expected "chart ... | crosstab ... | table ..."]]. ts: a chart and a
+    * crosstab of Count(PRODUCT_ID) by Year(TS) and a table; vs: the named group chart of brush (G = abc, '';
+    * H = ABC, abd) and a table.
+    */
+   static final Map<String, List> DRILLS = [
+      'ts': ['pairDates1_', 'tsEq_', [
+         ['chart', ['2020'], 'chart 1|8 | crosstab 1st|8 | table (8) 1-6, 10, 11'],
+         ['chart', ['null'], 'chart null|14 | crosstab |14 | table (14) 12-25'],
+         ['chart', ['2019', '2020'], 'chart 1|8, 4|1 | crosstab 1st|8 / 4th|1 | table (9) 1-7, 10, 11'],
+         ['chart', ['2020', 'UP'], 'chart 1999-01-01 00:00|1, 2019-01-01 00:00|1, 2020-01-01 00:00|8, ' +
+            '2021-01-01 00:00|1, null|14 | crosstab |14 / 1999|1 / 2019|1 / 2020|8 / 2021|1 | table (25) 1-25'],
+         ['crosstab', ['2020'], 'chart 1|8 | crosstab 1st|8 | table (8) 1-6, 10, 11'],
+         ['crosstab', ['null'], 'chart null|14 | crosstab |14 | table (14) 12-25'],
+      ]],
+      'vs': ['pairStrings1_', 'vsEq_', [
+         ['chart', ["'G'"], 'chart G|17 | table (17) 1, 2, 6, 12-25'],
+         ['chart', ["'H'"], 'chart H|2 | table (2) 3, 11'],
+         ['chart', ["'G'", "'H'"], 'chart G|17, H|2 | table (19) 1-3, 6, 11-25'],
+         ['chart', ["'a_c'"], 'chart a_c|1 | table (1) 8'],
+      ]],
+   ]
+
+   def 'drill_#db' () {
+      ViewsheetTest vt = viewsheetTest('1^128^__NULL__^vsDrillTs_' + db, 'drill_' + db)
+      vt.ensurePrincipal()
+      List<String> lines = []
+      List<String> problems = []
+
+      DRILLS.each { String set, List spec ->
+         String name = 'vsDrill' + set.capitalize() + '_' + db
+         vt.asset_id = '1^128^__NULL__^' + name
+         build(vt, spec[0] + db, spec[1] + db, name, null) { Viewsheet vs, String t, DataRef c, ColumnSelection cols ->
+            String id = cols.getAttribute(0).getName()
+            ChartVSAssembly chart = new ChartVSAssembly(vs, 'C' + t)
+            chart.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+            VSChartDimensionRef dim = new VSChartDimensionRef((DataRef) c.clone())
+            dim.setGroupColumnValue(c.getName())
+
+            if(set == 'ts') {
+               dim.setDateLevelValue(XConstants.YEAR_DATE_GROUP + '')
+            }
+            else {
+               BRUSH_CHARTS['vs named group'][2](dim, id)
+            }
+
+            chart.getVSChartInfo().addXField(dim)
+            VSChartAggregateRef agg = new VSChartAggregateRef()
+            agg.setColumnValue(id)
+            agg.setFormulaValue('Count')
+            chart.getVSChartInfo().addYField(agg)
+            vs.addAssembly(chart)
+
+            if(set == 'ts') {
+               CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, 'X' + t)
+               crosstab.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, t))
+               VSDimensionRef row = crosstabDim(c)
+               row.setDateLevelValue(XConstants.YEAR_DATE_GROUP + '')
+               crosstab.getVSCrosstabInfo().setDesignRowHeaders([row] as DataRef[])
+               VSAggregateRef count = new VSAggregateRef()
+               count.setColumnValue(id)
+               count.setFormulaValue('Count')
+               crosstab.getVSCrosstabInfo().setDesignAggregates([count] as DataRef[])
+               vs.addAssembly(crosstab)
+            }
+         }
+
+         spec[2].each { List d ->
+            String label = d[0] + ' ' + (d[1] as List<String>).join(' + ')
+            String path = null
+            String after = null
+            List<String> got = ['P', 'M'].collect { t ->
+               open(vt)
+
+               try {
+                  String why = d[0] == 'chart' ? drillChart(vt, t, d[1] - 'UP', false) :
+                     drillCrosstab(vt, t, d[1][0])
+
+                  if(why == null && d[1].contains('UP')) {
+                     why = drillChart(vt, t, null, true)
+                  }
+
+                  if(why != null) {
+                     return why
+                  }
+
+                  ViewsheetSandbox box = sandbox(vt)
+
+                  if(t == 'P') {
+                     path = chartPath(box, 'CP')
+                  }
+                  else {
+                     after = ((ChartVSAssembly) box.getViewsheet().getAssembly('CM')).getVSChartInfo().getXField(0)
+                        ?.getFullName() + ', drill filter ' + conditionDetail(((DrillFilterVSAssembly) box.getViewsheet()
+                        .getAssembly(d[0] == 'chart' ? 'CM' : 'XM')).getAllDrillFilterConditions())
+                  }
+
+                  return 'chart ' + chartRows((DataSet) box.getData('C' + t)) +
+                     (set == 'ts' ? ' | crosstab ' + xtabRows(box.getVSTableLens('X' + t, false)) : '') +
+                     ' | table ' + idsOrError(box, 'T' + t)
+               }
+               catch(Exception ex) {
+                  return error(ex)
+               }
+            }
+
+            lines << judge(String.format('%-3s %-26s %-7s', set, label, path), 'drill:' + set + ' ' + label + '_' + db,
+                           got[0], got[1], d[2], problems)
+            lines << '        M after: ' + after
+         }
+      }
+
+      File summary = vt.createExportFileByCase('summary', null, '.txt')
+      summary.text = lines.join('\n') + '\n'
+      println lines.join('\n')
+      unjudged(db, ['drill:'], problems)
+      problems.each { println 'PROBLEM ' + it }
+
+      expect:
+      vt.compareData(null)
+      problems.isEmpty()
+
+      where:
+      db << WSPair_Spec.runDbs()
+   }
+
+   /**
+    * VSDrillHandler with the chart and crosstab drill handlers, for the open viewsheet of vt. They are not beans of
+    * the test context: built with its services and RuntimeViewsheetRef (set to the viewsheet); VSBindingService
+    * only builds the binding model sent to the viewer (a stub here).
+    */
+   private static VSDrillHandler drillHandler(ViewsheetTest vt) {
+      ConfigurationContext ctx = ConfigurationContext.getContext()
+      RuntimeViewsheetRef ref = ctx.getSpringBean(RuntimeViewsheetRef)
+      ref.setRuntimeId(vt.viewsheetResource.getRuntimeViewsheet(vt.principal).getID())
+      ViewsheetService engine = ctx.getSpringBean(ViewsheetService)
+      CoreLifecycleService lifecycle = ctx.getSpringBean(CoreLifecycleService)
+      return new VSDrillHandler([new VSChartDrillHandler(null, engine, ref),
+                                 new CrosstabDrillHandler(engine, lifecycle, ref)] as List<DrillHandler>, engine,
+                                lifecycle, Mockito.mock(VSBindingService, Mockito.withSettings().stubOnly()))
+   }
+
+   /**
+    * Drill down on the points of the chart C&lt;t&gt; (their pointKey() starts with points), selected together as a
+    * click with Ctrl does, or (up) drill up its first field (VSChartDrillActionService.drillAction).
+    * @return null, or why it cannot drill
+    */
+   private static String drillChart(ViewsheetTest vt, String t, List<String> points, boolean up) {
+      ViewsheetSandbox box = sandbox(vt)
+      ChartVSAssembly chart = (ChartVSAssembly) box.getViewsheet().getAssembly('C' + t)
+      DataSet data = (DataSet) box.getData('C' + t)
+      List<String> keys = (0..<data.getRowCount()).collect { pointKey(data.getData(0, it)) }
+      String measure = chart.getVSChartInfo().getYField(0).getFullName()
+      List<Integer> rows = up ? [0] : points.collect { p -> keys.findIndexOf { it.startsWith(p) } }
+
+      if(rows.contains(-1)) {
+         return 'no point ' + points + ' in ' + keys
+      }
+
+      box.getVGraphPair('C' + t, true)
+      ChartDrillFilterAction action = new ChartDrillFilterAction()
+      action.setSelected(rows.collect { measure + '^INDEX:' + it }.join('``'))
+      action.setRangeSelection(false)
+      action.setFields([chart.getVSChartInfo().getXField(0).getFullName()]).setAssemblyName('C' + t).setDrillUp(up)
+      drillHandler(vt).processDrillAction(vt.viewsheetResource.getRuntimeViewsheet(vt.principal).getID(), action,
+                                          MessageTestUtils.createNoOpCommandDispatcher(vt.principal), LINK_URI,
+                                          vt.principal)
+      chart.getVSChartInfo().clearRuntime()
+      box.resetAll(new ChangedAssemblyList())
+      return null
+   }
+
+   /**
+    * Drill down on the row header cell of the crosstab X&lt;t&gt; whose text starts with point ("null": the blank
+    * header of the NULL group), as CrosstabDrillActionService does.
+    * @return null, or why it cannot drill
+    */
+   private static String drillCrosstab(ViewsheetTest vt, String t, String point) {
+      ViewsheetSandbox box = sandbox(vt)
+      TableLens lens = box.getVSTableLens('X' + t, false)
+      lens.moreRows(Integer.MAX_VALUE)
+      Integer row = (lens.getHeaderRowCount()..<lens.getRowCount()).find { r ->
+         Object o = lens.getObject(r, 0)
+         point == 'null' ? o == null || o == '' : String.valueOf(o).startsWith(point)
+      }
+
+      if(row == null) {
+         return 'no row ' + point
+      }
+
+      String field = ((CrosstabVSAssembly) box.getViewsheet().getAssembly('X' + t)).getVSCrosstabInfo()
+         .getRuntimeRowHeaders()[0].getFullName()
+      CrosstabDrillFilterAction.DrillCellInfo cell = new CrosstabDrillFilterAction.DrillCellInfo()
+      cell.setRow(row).setCol(0).setField(field).setDirection(ChartConstants.DRILL_DIRECTION_Y)
+      CrosstabDrillFilterAction action = new CrosstabDrillFilterAction()
+      action.setCellInfos([cell]).setFields([field]).setDrillUp(false).setAssemblyName('X' + t)
+      drillHandler(vt).processDrillAction(vt.viewsheetResource.getRuntimeViewsheet(vt.principal).getID(), action,
+                                          MessageTestUtils.createNoOpCommandDispatcher(vt.principal), LINK_URI,
+                                          vt.principal)
+      box.resetAll(new ChangedAssemblyList())
+      return null
+   }
+
+   /**
+    * the data rows of a crosstab (without its header row), cells joined by "|", rows by " / "
+    */
+   private static String xtabRows(TableLens lens) {
+      lens.moreRows(Integer.MAX_VALUE)
+      return (lens.getHeaderRowCount()..<lens.getRowCount()).collect { r ->
+         (0..<lens.getColCount()).collect { c -> Object o = lens.getObject(r, c); o == null ? '' : exact(o) }.join('|')
+      }.join(' / ')
    }
 }
