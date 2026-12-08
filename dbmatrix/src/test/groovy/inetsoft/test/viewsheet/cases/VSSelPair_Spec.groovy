@@ -1,6 +1,7 @@
 package inetsoft.test.viewsheet.cases
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.annotation.JsonSerialize
 import inetsoft.graph.data.DataSet
 import inetsoft.mv.data.MVQuery
 import inetsoft.report.TableFilter
@@ -95,6 +96,7 @@ import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo
 import inetsoft.uql.viewsheet.internal.VSUtil
 import inetsoft.util.Tool
 import inetsoft.web.json.ThirdPartySupportModule
+import inetsoft.web.json.TimestampMillisSerializer
 import inetsoft.web.viewsheet.controller.table.BaseTableShowDetailsService
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent
 import inetsoft.web.viewsheet.event.calendar.ImmutableCalendarSelectionEvent
@@ -226,39 +228,14 @@ class VSSelPair_Spec extends Specification {
       // the range runs in memory; #82974, the '' tick, fixed in community 6ed9cd483b)
 
       // chartDate: keys "chart:<chart>_<db>"
-      // (#82200, Week of Year pushed with the database's own week function, agrees in community 9200552005: its
-      // entries were removed)
-      put('database rule: DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in #76921, ' +
-          'rejected); in memory the average is a double (ranked charts are computed in memory on DB2)', ['DB2'],
-          ['year', 'quarter', 'month', 'week', 'day', 'hour', 'quarterOfYear', 'monthOfYear', 'weekOfYear',
-           'dayOfMonth', 'dayOfWeek', 'hourOfDay'].collect { 'chart:ts ' + it } +
-          ['month', 'week', 'day', 'dayOfWeek'].collect { 'chart:dt ' + it })
-      String dateWeek = '#83278: SQL Server\'s week expression subtracts a number from the date (date - datepart(dw) ' +
-         '+ 1), which SQL Server refuses for a DATE column: the pushed query fails'
-      put(dateWeek, ['SQLServer'], ['chart:dt week'])
+      // (#82200, Week of Year pushed with the database's own week function, agrees in community 9200552005; #83278,
+      // the SQL Server week expression on a DATE column, and #83222, the DB2 integer average pushed as an integer,
+      // are fixed in community 2cda72772d: their entries were removed)
 
       // dateCompare: keys "dc:<table> <case>_<db>"
-      String two = 'two charts: week prev 1 to 03-01 after year prev 1 to 02-29'
-      String leak = '#83276: the first chart\'s date comparison stays on the shared worksheet table, so the second ' +
-         'chart bound to it has both (no 03-01 rows; also in memory on Informix); the charts on the mirror M are right'
-      put(leak, all - ['DB2', 'SQLServer'], ['dc:ts ' + two, 'dc:dt ' + two])
-      put(leak, ['SQLServer'], ['dc:ts ' + two])
-      put(dateWeek + ' (the comparison groups by Week(DT))', ['SQLServer'], ['dc:dt week prev 1 to 03-01',
-                                                                        'dc:dt ' + two])
-      String custom = '#83277: a custom period ends at 00:00 of its end day, the rest of the end day is left out ' +
-         '(12-31 23:59:59, 03-01 00:00:00.500 and 13:45:30)'
-      put(custom, all - 'DB2', ['dc:ts custom 12-31, 02-29..03-01'])
-      put(custom + '; on Oracle DATE has a time of day: 03-01 23:59:59 is left out', ['Oracle'],
-          ['dc:dt custom 12-31, 02-29..03-01'])
-      String db2Avg = 'database rule: DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as ' +
-         'in #76921, rejected); in memory the average is a double'
-      put(db2Avg, ['DB2'], ['month prev 1 excl 03-01', 'week prev 1 to 03-01', 'month prev 2 mtd 03-01',
-                            'month prev 2 same day 02-29'].collect { 'dc:ts ' + it } +
-          ['year prev 1 to 02-29', 'month prev 1 excl 03-01', 'week prev 1 to 03-01', 'month prev 2 mtd 03-01',
-           'year prev 1 ytd 03-01', 'month prev 2 same day 02-29', 'custom 12-31, 02-29..03-01'].collect {
-             'dc:dt ' + it })
-      put(custom + '; ' + db2Avg, ['DB2'], ['dc:ts custom 12-31, 02-29..03-01'])
-      put(leak + '; ' + db2Avg, ['DB2'], ['dc:ts ' + two, 'dc:dt ' + two])
+      // (#83276, the first chart's date comparison left on the shared worksheet table, #83277, a custom period
+      // ending at 00:00 of its end day, #83278 and #83222 are fixed in community 2cda72772d: their entries were
+      // removed)
 
       // brush: keys "brush:<chart> <point>_<db>" and "details:<chart> <point>_<db>", one per point that differs
       def brush = { String reason, List<String> dbs, String chart, List<String> points ->
@@ -287,26 +264,20 @@ class VSSelPair_Spec extends Specification {
             }
          }
       }
-      String rangeNull = '#83441: a range selection over a group with a blank member gives IS NULL AND ONE_OF ' +
-         '(VSAQuery.replaceGroupValues), no rows'
-      mbrush(rangeNull, all, ['range '], "'G' + 'H'")
-      mbrush(rangeNull, all, ['range '], "'G' + 'a_c'")
-      mbrush(trailing, ['Derby', 'SQLServer', 'DB2'], [''], "'G' + 'H'")
-      mbrush(caseRule, ['Oracle', 'MySQL', 'PostgreSQL', 'Informix'], [''], "'G' + 'a_c'")
-      mbrush(caseRule + '; ' + trailing, ['Derby', 'SQLServer', 'DB2'], [''], "'G' + 'a_c'")
+      // (#83441, a range selection over a group with a blank member gave IS NULL AND ONE_OF, is fixed in community
+      // 2cda72772d by the fix of #83179 / #83180: the range now gives the rows of the clicks)
+      mbrush(trailing, ['Derby', 'SQLServer', 'DB2'], ['', 'range '], "'G' + 'H'")
+      mbrush(caseRule, ['Oracle', 'MySQL', 'PostgreSQL', 'Informix'], ['', 'range '], "'G' + 'a_c'")
+      mbrush(caseRule + '; ' + trailing, ['Derby', 'SQLServer', 'DB2'], ['', 'range '], "'G' + 'a_c'")
       mbrush(caseRule, all - 'SQLServer', ['', 'range '], "'H' + 'null'")
       mbrush(caseRule + "; SQL Server also ignores trailing blanks, so H matches 'abc ' too", ['SQLServer'],
              ['', 'range '], "'H' + 'null'")
 
-      // ownFilter: keys "own:[back ]<component>_<db>"
-      put(db2Avg, ['DB2'], ['own:chart id >= 4', 'own:back chart id >= 4'])
+      // ownFilter: keys "own:[back ]<component>_<db>" (#83222, DB2 integer average, fixed: its entries were removed)
 
       // crosstabTotal: keys "xtab:<crosstab>_<db>" (the cells) and "xtotal:<crosstab>_<db>" (the total rows)
-      map['xtab:average, no totals_DB2'] = 'database rule: DB2 returns the average of an integer column ' +
-         '(PRODUCT_ID) pushed as an integer (as in #76921, rejected); in memory it is a double'
       // (#83022, the row header Year(TS) of a crosstab whose aggregate is not pushed, is fixed in community
-      // 6ed9cd483b: its entries were removed)
-      map['xyear:year average, no totals_DB2'] = map['xtab:average, no totals_DB2']
+      // 6ed9cd483b; #83222, the DB2 integer average pushed as an integer, in 2cda72772d: their entries were removed)
 
       // selNumbers: keys "num:<column> <item>_<db>", one per item that differs
       def num = { String reason, String db, String col, List<String> items ->
@@ -319,6 +290,8 @@ class VSSelPair_Spec extends Specification {
           'before #83026, it matched)', 'DB2', 'rl', ['-0.1', '0.1', '0.15', '0.3333333', '2.718'])
       // (#83027, 2^53 and 2^53+1 shown as one item, is fixed in community 9200552005 for the list: its entries
       // were removed)
+      num('#83522: on Oracle (NUMBER(19), read as BigDecimal) the rows of 2^53 are Double after the column switches ' +
+          'to objects (#82378 fix), and 2^53+1 equals Double 2^53 in memory', 'Oracle', 'big', ['9007199254740993'])
       // the selection tree on the same columns: keys "numtree:<column> <item>_<db>"
       put('#83055 (as the list): the Float value on a REAL SQL expression column is bound as a Float, DB2 compares ' +
           'the REAL as a DOUBLE', ['DB2'], ['-0.1', '0.1', '0.15', '0.3333333', '2.718'].collect { 'numtree:rl ' + it })
@@ -336,13 +309,12 @@ class VSSelPair_Spec extends Specification {
           ['Derby', 'SQLServer', 'DB2'], ["exclude:vs 'abc '", "exclude:vs named group 'abc '"])
       put(caseRule + ': excluding H also removes abc in memory (and pushed on MySQL, SQL Server)', all,
           ["exclude:vs named group 'H'"])
-      String excludeGroup = '#83179: excluding the named group G (members abc and the blank) keeps its NULL rows: ' +
-         'the OR <group> IS NULL that exclude adds becomes OR VS IS NULL on the raw column'
-      put(excludeGroup, all - 'Oracle', ["exclude:vs named group 'G'", "exclude:vs named group 'G' + 'H'"])
-      // on Oracle, pushed, H is no longer a point after G is excluded (#83180): the pair G + H gives "no point 'H'"
-      // and checks nothing there until #83180 is fixed
-      put(excludeGroup + "; #83180: on Oracle the negated member = '' is never true pushed, so only the NULL " +
-          'rows are left', ['Oracle'], ["exclude:vs named group 'G'", "exclude:vs named group 'G' + 'H'"])
+      // (#83179, excluding G kept its NULL rows, and #83180, Oracle kept only the NULL rows, are fixed in community
+      // 2cda72772d: G is removed with its NULL and '' rows; what is left is the case and trailing-blank rule)
+      put(caseRule + ': excluding G also removes ABC in memory (and pushed on MySQL, SQL Server)', all,
+          ["exclude:vs named group 'G'"])
+      put(trailing + ', and excluding G + H removes it too', ['Derby', 'SQLServer', 'DB2'],
+          ["exclude:vs named group 'G' + 'H'"])
 
       // zoom: keys "zoom:<chart> <point or p1 + p2>_<db>"; the case and trailing-blank rules of exclude
       String trailZoom = "the database ignores trailing blanks (database rule), so 'abc ' is not a point of its own " +
@@ -370,8 +342,7 @@ class VSSelPair_Spec extends Specification {
       put('database rule (#82382): grouped pushed, the members of G and H follow the collation: ABC (and on SQL ' +
           "Server 'abc ') falls in G with abc where case is ignored (MySQL, SQL Server), 'abc ' in G where " +
           'trailing blanks are ignored (DB2, SQL Server)', ['MySQL', 'SQLServer', 'DB2'], ['xmore:vs named group'])
-      put("#83278: SQL Server's week expression on a DATE column fails pushed; the crosstab gets no data",
-          ['SQLServer'], ['xmore:dt week by year'])
+      // (#83278, the SQL Server week on a DATE column, fixed in community 2cda72772d: its entry was removed)
       put('#78887 / #82382: in memory abc and ABC are one group (3); pushed the group follows the collation: abc ' +
           "alone (2) on Oracle, PostgreSQL; abc, ABC and 'abc ' (4) on SQL Server", ['Oracle', 'PostgreSQL',
           'SQLServer'], ['xmore:vs by count desc, top 2'])
@@ -388,22 +359,17 @@ class VSSelPair_Spec extends Specification {
           'are those both keep', ['Oracle', 'PostgreSQL', 'Derby', 'DB2'], ['mixed:both abc'])
 
       // inputVar: keys "in:<component> <column> <value>_<db>"
-      String ms = '#83267: the list model writes a timestamp without milliseconds, the picked .500 item becomes ' +
-         'the .000 one'
-      put(ms, all, ['in:combo ts 2020-03-01 00:00:00.500', 'in:radio ts 2020-03-01 00:00:00.500',
-                    'in:check ts [2020-03-01 00:00:00.500]'])
-      String big = '#83268: the browser holds the long item as a double'
-      String first = big + '; the rounded value is not an item, so the first item is selected'
-      put(big + ' (2^53)', all, ['in:combo big 9007199254740993', 'in:radio big 9007199254740993',
-                                 'in:check big [9007199254740993]'])
-      put(first, all, ['in:combo big 9007199254740995', 'in:radio big 9007199254740995',
-                       'in:combo big 9223372036854775807', 'in:radio big 9223372036854775807'])
-      put(big + '; the rounded value is not an item and is dropped', all, ['in:check big [-9007199254740993, 0]'])
-      String text = '#83269: the Text Input gives a String; in memory it is compared with the long values as a double'
-      put(text, all, ["in:text big '9007199254740993'"])
-      put(text, all - 'Oracle', ["in:text big '9007199254740992'"])
-      put("#83269: the Text Input gives a String; pushed 'abc' matches 0, in memory nothing", all,
-          ["in:text dec 'abc'"])
+      // (#83267, timestamp items without milliseconds, and #83268, long items held as doubles, are fixed in
+      // community 2cda72772d: their entries were removed)
+      put("#83521: the combo box keeps its blank item as the String '' (a radio button gives null, the condition " +
+          'is ignored); on a number column the pushed condition matches 0, in memory nothing', all,
+          ["in:combo dec ''", "in:combo big ''"])
+      put('#83522: on Oracle (NUMBER(19), read as BigDecimal) the rows of 2^53 are Double after the column switches ' +
+          'to objects (#82378 fix), and Long 2^53+1 equals Double 2^53 in memory', ['Oracle'],
+          ['in:combo big 9007199254740993', 'in:radio big 9007199254740993', 'in:check big [9007199254740993]',
+           "in:text big '9007199254740993'"])
+      // (#83269, the Text Input String compared as a double in memory and 'abc' pushed as 0, is fixed in community
+      // 2cda72772d: its entries were removed)
       put('database rule: SQL Server compares a DATETIME column with the parameter as datetime2, where the stored ' +
           '.997 is .9966667', ['SQLServer'], ['in:combo ts 2020-02-29 23:59:59.997', 'in:radio ts 2020-02-29 23:59:59.997',
                                               "in:text ts '2020-02-29 23:59:59.997'"])
@@ -417,16 +383,14 @@ class VSSelPair_Spec extends Specification {
       put("#83416 (note): the MV turns '' into NULL, row 6 shows null with MV (on Oracle '' is NULL anyway)",
           all - 'Oracle', ['mv:str rows'])
       String mvReal = '#83426: with MV the item of a REAL value that is not exact in binary is the float widened ' +
-         'to double, and selecting it keeps every row'
+         'to double, and selecting it keeps no row (in community 9cd2efe70b: every row)'
       List<String> reals = ['-0.1', '0.1', '0.15', '0.3333333', '2.718']
       List<String> widened = ['-0.10000000149011612', '0.10000000149011612', '0.15000000596046448',
                               '0.3333333134651184', '2.7179999351501465']
       // MySQL: the column is DOUBLE
       put(mvReal, all - 'MySQL', (reals + widened).collect { 'mv:num:rl ' + it })
-      put('#82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the ' +
-          'table, 2^53 and 2^53 + 1 are one item', all,
-          ['-9007199254740992', '-9007199254740993', '9007199254740992', '9007199254740993', '9007199254740995',
-           '9007199254740996', 'rows'].collect { 'mv:num:big ' + it })
+      // (#82941: since community 2cda72772d an MV whose long values go beyond 2^53 is not used, so the BIGINT
+      // list reads the database with and without MV; its entries were removed)
       put('#83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges ' +
           'select the same rows)', all,
           ['tsday', 'tsdayExcl', 'tshour', 'tshourExcl', 'tsmonth', 'tsmonthExcl', 'tsyear', 'tsyearExcl']
@@ -437,13 +401,8 @@ class VSSelPair_Spec extends Specification {
           'the same groups)', all, ['mv:chart:ts rows'])
       put('#83422: the MV keeps an Oracle DATE as a date, the time of day is lost (the charts give the same groups)',
           ['Oracle'], ['mv:chart:dt rows'])
-      put('database rule: without MV DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in ' +
-          '#76921); with MV the average is computed on the MV and is right', ['DB2'],
-          ['year', 'quarter', 'month', 'week', 'day', 'hour', 'quarterOfYear', 'monthOfYear', 'weekOfYear',
-           'dayOfMonth', 'dayOfWeek', 'hourOfDay'].collect { 'mv:chart:ts ts ' + it } +
-          ['month', 'week', 'day', 'dayOfWeek'].collect { 'mv:chart:dt dt ' + it })
-      put('#83278: without MV SQL Server\'s week expression on a DATE column fails; with MV the week is computed on ' +
-          'the MV and is right', ['SQLServer'], ['mv:chart:dt dt week'])
+      // (without MV, #83222 the DB2 integer average and #83278 the SQL Server week on a DATE column are fixed in
+      // community 2cda72772d: their entries were removed, here and for the epoch charts)
       put('database rule: without MV Derby cuts the average of a DECIMAL to 4 decimals (1.2749); with MV it is 1.275',
           ['Derby'], ['mv:nullm chart'])
       String epoch = '#83422 (note): the MV reads a timestamp of 0 s back as NULL: EP (with a value before the ' +
@@ -455,9 +414,6 @@ class VSSelPair_Spec extends Specification {
       put(epoch + '; ' + epochInt, all, ['mv:epoch rows'])
       put(epoch + '; the slider does not select the two NULLs', all, ['mv:epoch ep years 1950..1970'])
       put('#83422: the MV keeps an Oracle DATE as a date (the values are right)', ['Oracle'], ['mv:epoch ed values'])
-      put('database rule: without MV DB2 returns the average of an integer column (PRODUCT_ID) as an integer (as in ' +
-          '#76921); with MV the average is right', ['DB2'],
-          ['mv:epoch ep by year', 'mv:epoch ed by year', 'mv:epoch eq by year'])
       return map
    }
 
@@ -3049,6 +3005,12 @@ class VSSelPair_Spec extends Specification {
    }
 
    /**
+    * Groups of mv_#db whose table TP does not read the MV: an MV with long values beyond 2^53 is not used
+    * (#82941), so the BIGINT list reads the database with and without MV.
+    */
+   static final Set<String> NOT_READING_MV = ['num:big'] as Set
+
+   /**
     * Run one group of mv_#db on the viewsheet vt.asset_id, without and then with its MVs.
     * @param keys the keys (items, ranges, components) of the open viewsheet; the keys of both runs are used
     * @param result the result of one key, called right after the viewsheet is opened again
@@ -3089,8 +3051,15 @@ class VSSelPair_Spec extends Specification {
          open(vt)
          ViewsheetSandbox box = sandbox(vt)
 
-         if(!readsMV(box, 'TP')) {
-            problems << group + '_' + db + ': TP does not read an MV (' + mv.getViews() + ')'
+         boolean reads = readsMV(box, 'TP')
+
+         if(reads != !(group in NOT_READING_MV)) {
+            problems << group + '_' + db + ': TP ' + (reads ? 'reads' : 'does not read') + ' an MV (' +
+               mv.getViews() + ')'
+         }
+
+         if(!reads) {
+            lines << group + ' TP does not read the MV'
          }
 
          List<String> notMV = components.findAll { key, name -> !readsMV(box, name) }.keySet() as List<String>
@@ -3711,11 +3680,14 @@ class VSSelPair_Spec extends Specification {
    /**
     * a value as the viewer sends it back after the browser got it in the list model: written by the application's
     * ObjectMapper (WebConfig.objectMapper; ThirdPartySupportModule writes a Date, java.sql.Date or Timestamp as
-    * "yyyy-MM-dd HH:mm:ss", without milliseconds), read by the browser (a number becomes a JS double) and sent back
-    * in JS notation, which Jackson reads as Integer, Long or Double
+    * "yyyy-MM-dd HH:mm:ss") through the serializer of the model's values (TimestampMillisSerializer, as
+    * ListInputModel.getValues: a timestamp with milliseconds keeps them, #83267; an integer a double cannot hold is
+    * a string, #83268), read by the browser (a number becomes a JS double) and sent back in JS notation, which
+    * Jackson reads as Integer, Long or Double
     */
    private static Object browser(Object v) {
-      Object js = JSON.readValue(APP_JSON.writeValueAsString(v), Object)
+      String json = APP_JSON.writeValueAsString(new ListValues(values: [v] as Object[]))
+      Object js = ((List) ((Map) JSON.readValue(json, Map)).values)[0]
 
       if(js instanceof Number) {
          double d = ((Number) js).doubleValue()
@@ -3724,6 +3696,12 @@ class VSSelPair_Spec extends Specification {
       }
 
       return js
+   }
+
+   /** the values of a list input model, serialized as ListInputModel.getValues */
+   static class ListValues {
+      @JsonSerialize(contentUsing = TimestampMillisSerializer)
+      Object[] values
    }
 
    /** the serializers of the application's mapper that matter here (WebConfig.objectMapper) */

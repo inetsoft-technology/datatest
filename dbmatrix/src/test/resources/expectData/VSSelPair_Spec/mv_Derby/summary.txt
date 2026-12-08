@@ -41,38 +41,37 @@ num:dec                null                                 (14) 12-25
 num:rl keys without MV: -0.1, 0, 0.1, 0.15, 0.3333333, 0.5, 1, 2.718, 100.25, 10000000000, null
 num:rl keys with MV: -0.10000000149011612, 0, 0.10000000149011612, 0.15000000596046448, 0.3333333134651184, 0.5, 1, 2.7179999351501465, 100.25, 10000000000, null
 num:rl                 rows                                 (25) 10|0.3333333, 11|10000000000, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|0.1, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|0.1, 3|0.15, 4|0.5, 5|1, 6|-0.1, 7|2.718, 8|100.25, 9|0
-num:rl                 -0.1                                 (1) 6 | with MV no item | expected (1) 6 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 -0.1                                 (1) 6 | with MV no item | expected (1) 6 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps no row (in community 9cd2efe70b: every row)
 num:rl                 0                                    (1) 9
-num:rl                 0.1                                  (2) 1, 2 | with MV no item | expected (2) 1, 2 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
-num:rl                 0.15                                 (1) 3 | with MV no item | expected (1) 3 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
-num:rl                 0.3333333                            (1) 10 | with MV no item | expected (1) 10 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 0.1                                  (2) 1, 2 | with MV no item | expected (2) 1, 2 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps no row (in community 9cd2efe70b: every row)
+num:rl                 0.15                                 (1) 3 | with MV no item | expected (1) 3 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps no row (in community 9cd2efe70b: every row)
+num:rl                 0.3333333                            (1) 10 | with MV no item | expected (1) 10 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps no row (in community 9cd2efe70b: every row)
 num:rl                 0.5                                  (1) 4
 num:rl                 1                                    (1) 5
-num:rl                 2.718                                (1) 7 | with MV no item | expected (1) 7 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 2.718                                (1) 7 | with MV no item | expected (1) 7 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps no row (in community 9cd2efe70b: every row)
 num:rl                 100.25                               (1) 8
 num:rl                 10000000000                          (1) 11
 num:rl                 null                                 (14) 12-25
-num:rl                 -0.10000000149011612                 no item | with MV (25) 1-25 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
-num:rl                 0.10000000149011612                  no item | with MV (25) 1-25 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
-num:rl                 0.15000000596046448                  no item | with MV (25) 1-25 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
-num:rl                 0.3333333134651184                   no item | with MV (25) 1-25 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
-num:rl                 2.7179999351501465                   no item | with MV (25) 1-25 | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps every row
+num:rl                 -0.10000000149011612                 no item | with MV (0)  | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps no row (in community 9cd2efe70b: every row)
+num:rl                 0.10000000149011612                  no item | with MV (0)  | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps no row (in community 9cd2efe70b: every row)
+num:rl                 0.15000000596046448                  no item | with MV (0)  | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps no row (in community 9cd2efe70b: every row)
+num:rl                 0.3333333134651184                   no item | with MV (0)  | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps no row (in community 9cd2efe70b: every row)
+num:rl                 2.7179999351501465                   no item | with MV (0)  | #83426: with MV the item of a REAL value that is not exact in binary is the float widened to double, and selecting it keeps no row (in community 9cd2efe70b: every row)
+num:big TP does not read the MV
 num:big keys without MV: -9007199254740993, -1, 0, 1, 9007199254740991, 9007199254740992, 9007199254740993, 9007199254740994, 9007199254740995, 9223372036854775807, null
-num:big keys with MV: -9007199254740992, -1, 0, 1, 9007199254740991, 9007199254740992, 9007199254740994, 9007199254740996, 9223372036854775807, null
-num:big                rows                                 (25) 10|-1, 11|9007199254740991, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|9007199254740992, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|9007199254740992, 3|9007199254740993, 4|9007199254740994, 5|9007199254740995, 6|-9007199254740993, 7|0, 8|1, 9|9223372036854775807 | with MV (25) 10|-1, 11|9007199254740991, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|9007199254740992, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|9007199254740992, 3|9007199254740992, 4|9007199254740994, 5|9007199254740996, 6|-9007199254740992, 7|0, 8|1, 9|9223372036854775807 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
-num:big                -9007199254740993                    (1) 6 | with MV no item | expected (1) 6 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
+num:big keys with MV: -9007199254740993, -1, 0, 1, 9007199254740991, 9007199254740992, 9007199254740993, 9007199254740994, 9007199254740995, 9223372036854775807, null
+num:big                rows                                 (25) 10|-1, 11|9007199254740991, 12|null, 13|null, 14|null, 15|null, 16|null, 17|null, 18|null, 19|null, 1|9007199254740992, 20|null, 21|null, 22|null, 23|null, 24|null, 25|null, 2|9007199254740992, 3|9007199254740993, 4|9007199254740994, 5|9007199254740995, 6|-9007199254740993, 7|0, 8|1, 9|9223372036854775807
+num:big                -9007199254740993                    (1) 6
 num:big                -1                                   (1) 10
 num:big                0                                    (1) 7
 num:big                1                                    (1) 8
 num:big                9007199254740991                     (1) 11
-num:big                9007199254740992                     (2) 1, 2 | with MV (3) 1-3 | expected (2) 1, 2 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
-num:big                9007199254740993                     (1) 3 | with MV no item | expected (1) 3 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
+num:big                9007199254740992                     (2) 1, 2
+num:big                9007199254740993                     (1) 3
 num:big                9007199254740994                     (1) 4
-num:big                9007199254740995                     (1) 5 | with MV no item | expected (1) 5 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
+num:big                9007199254740995                     (1) 5
 num:big                9223372036854775807                  (1) 9
 num:big                null                                 (14) 12-25
-num:big                -9007199254740992                    no item | with MV (1) 6 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
-num:big                9007199254740996                     no item | with MV (1) 5 | #82941 (note): the MV keeps BIGINT values as doubles: values above 2^53 are rounded in the list and the table, 2^53 and 2^53 + 1 are one item
 range:tsday keys without MV: ts day 2020-02-28..2020-02-29, ts day 2020-02-29..2020-03-01
 range:tsday keys with MV: ts day 2020-02-28..2020-02-29, ts day 2020-02-29..2020-03-01
 range:tsday            rows                                 (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.997, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.5, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | with MV (10) 10|2020-02-28 12:00:00.0, 11|2020-03-01 13:45:30.0, 1|2020-02-29 00:00:00.0, 2|2020-02-29 00:00:00.0, 3|2020-02-29 13:45:30.0, 4|2020-02-29 23:59:59.0, 5|2020-03-01 00:00:00.0, 6|2020-03-01 00:00:00.0, 7|2019-12-31 23:59:59.0, 8|2021-01-01 12:00:00.0 | #83422: the MV keeps timestamps in whole seconds, the table shows .997 and .500 as .0 (the ranges select the same rows)

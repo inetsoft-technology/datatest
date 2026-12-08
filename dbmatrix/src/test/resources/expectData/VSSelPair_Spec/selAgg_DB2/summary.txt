@@ -16,7 +16,7 @@ count      '1'          sql    (8) 1|, 1| abc, 1|ABC, 1|O'Brien, 1|a%c, 1|a_c, 1
 count      '3'          sql    (1) 3|abc
 count      '14'         sql    (1) 14|null
 int sum      sql    P '208' -> (1) 208, M '208' -> (1) 208
-int average  sql    P '23' -> (1) 23, M '23.11111111111111' -> (1) 23.11111111111111
+int average  sql    P '23.11111111111111' -> (1) 23.11111111111111, M '23.11111111111111' -> (1) 23.11111111111111
 dec sum      sql    P '8.5999' -> (1) 8.5999, M '8.5999' -> (1) 8.5999
 dec average  sql    P '0.9555444444444444' -> (0) , M '0.9555444444444444' -> (1) 0.9555444444444444 | expected the selected value | #82976: the item of an aggregated column is a double; an average with more digits does not equal the aggregate, so selecting it keeps no row
 rl sum       sql    P '4.8013332560658455' -> (1) 4.8013332560658455, M '4.8013332560658455' -> (1) 4.8013332560658455

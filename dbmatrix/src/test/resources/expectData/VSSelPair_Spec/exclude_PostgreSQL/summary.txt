@@ -97,9 +97,9 @@ exclude vs                     null + 'abd'                       sql     (10)
         M points left: (10) ' abc'=1, ''=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'abc'=3, 'null'=1
 vs named group P: (25) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
 vs named group M: (25) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
-exclude vs named group         'G'                                sql     (22) | memory (21) | expected (8) | #83179: excluding the named group G (members abc and the blank) keeps its NULL rows: the OR <group> IS NULL that exclude adds becomes OR VS IS NULL on the raw column
-        P points left: (22) ' abc'=1, 'G'=14, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
-        M points left: (21) ' abc'=1, 'G'=14, 'H'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+exclude vs named group         'G'                                sql     (8) | memory (7) | expected (8) | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation: excluding G also removes ABC in memory (and pushed on MySQL, SQL Server)
+        P points left: (8) ' abc'=1, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+        M points left: (7) ' abc'=1, 'H'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
 exclude vs named group         'H'                                sql     (23) | memory (21) | expected (23) | #78887 / #82382: in memory the members are compared ignoring case (G and H both match abc and ABC); pushed they follow the database collation: excluding H also removes abc in memory (and pushed on MySQL, SQL Server)
         P points left: (23) ' abc'=1, 'G'=17, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
         M points left: (21) ' abc'=1, 'G'=15, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
@@ -121,6 +121,6 @@ exclude vs named group         'O'Brien'                          sql     (24)
 exclude vs named group         'null'                             sql     (24)
         P points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1
         M points left: (24) ' abc'=1, 'G'=17, 'H'=2, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1
-exclude vs named group         'G' + 'H'                          sql     (20) | expected (6) | #83179: excluding the named group G (members abc and the blank) keeps its NULL rows: the OR <group> IS NULL that exclude adds becomes OR VS IS NULL on the raw column
-        P points left: (20) ' abc'=1, 'G'=14, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
-        M points left: (20) ' abc'=1, 'G'=14, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+exclude vs named group         'G' + 'H'                          sql     (6)
+        P points left: (6) ' abc'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
+        M points left: (6) ' abc'=1, 'O'Brien'=1, 'a%c'=1, 'a_c'=1, 'abc '=1, 'null'=1
