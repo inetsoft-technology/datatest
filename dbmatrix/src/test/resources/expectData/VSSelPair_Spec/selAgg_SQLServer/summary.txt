@@ -16,7 +16,7 @@ count      '4'          sql    (1) 4|abc | memory no item | grouped in the datab
 count      '14'         sql    (1) 14|null
 count      '3'                 no item | memory (1) 3|abc | grouped in the database, the groups follow its case and trailing-blank rules; in memory case is ignored and trailing blanks kept (database rule, #82382)
 int sum      sql    P '208' -> (1) 208, M '208' -> (1) 208
-int average  sql    P '23' -> (1) 23, M '23.11111111111111' -> (1) 23.11111111111111
+int average  sql    P '23.11111111111111' -> (1) 23.11111111111111, M '23.11111111111111' -> (1) 23.11111111111111
 dec sum      sql    P '8.5999' -> (1) 8.5999, M '8.5999' -> (1) 8.5999
 dec average  sql    P '0.955544' -> (1) 0.955544, M '0.9555444444444444' -> (1) 0.9555444444444444
 rl sum       sql    P '4.8013332560658455' -> (1) 4.8013332560658455, M '4.8013332560658455' -> (1) 4.8013332560658455

@@ -1,0 +1,46 @@
+filters: chart Average(DEC) M = TimeSliderVSAssembly on CM (VS_ASSEMBLY), chart Average(DEC) P = TimeSliderVSAssembly on CP (VS_ASSEMBLY), chart Count(DEC) M = TimeSliderVSAssembly on CM (VS_ASSEMBLY), chart Count(DEC) P = TimeSliderVSAssembly on CP (VS_ASSEMBLY), chart Count(PRODUCT_ID) M = TimeSliderVSAssembly on CM (VS_ASSEMBLY), chart Count(PRODUCT_ID) P = TimeSliderVSAssembly on CP (VS_ASSEMBLY), chart Sum(DEC) M = TimeSliderVSAssembly on CM (VS_ASSEMBLY), chart Sum(DEC) P = TimeSliderVSAssembly on CP (VS_ASSEMBLY), crosstab Average(DEC) M = TimeSliderVSAssembly on XAverageM (VS_ASSEMBLY), crosstab Average(DEC) P = TimeSliderVSAssembly on XAverageP (VS_ASSEMBLY), crosstab Sum(DEC) M = TimeSliderVSAssembly on XSumM (VS_ASSEMBLY), crosstab Sum(DEC) P = TimeSliderVSAssembly on XSumP (VS_ASSEMBLY), table DEC M = TimeSliderVSAssembly on M, table DEC P = TimeSliderVSAssembly on P, table GRP M = SelectionListVSAssembly on M, table GRP P = SelectionListVSAssembly on P
+table DEC                -4..-2    sql     (1) 10
+        container: GRP = B | DEC = -4..-2
+table DEC                -2..0     sql     (2) 4, 6
+        container: GRP = A; B | DEC = -2..0
+table DEC                0..2      sql     (3) 3, 6, 7
+        container: GRP = A; B | DEC = 0..2
+table DEC                2..4      sql     (4) 1, 2, 8, 9
+        container: GRP = A; B | DEC = 2..4
+table DEC                98..100   sql     (1) 11
+        container: GRP = B | DEC = 98..100
+table GRP                B         sql     (9) 6-14
+        container: GRP = B
+table GRP                C         sql     (11) 15-25
+        container: GRP = C
+chart Sum(DEC)           4..6      sql     'A'
+        container: Sum(DEC) = 4..6
+chart Sum(DEC)           102..104  sql     'B'
+        container: Sum(DEC) = 102..104
+chart Average(DEC)       1..2      sql     'A'
+        container: Average(DEC) = 1..2
+chart Average(DEC)       17..18    sql     'B'
+        container: Average(DEC) = 17..18
+chart Count(DEC)         0..1      sql     'C'
+        container: Count(DEC) = 0..1
+chart Count(DEC)         5..6      sql     'B'
+        container: Count(DEC) = 5..6
+chart Count(PRODUCT_ID)  4..5      sql     'A'
+        container: Count(product_id) = 4..5
+chart Count(PRODUCT_ID)  9..10     sql     'B'
+        container: Count(product_id) = 9..10
+chart Count(PRODUCT_ID)  10..11    sql     'C'
+        container: Count(product_id) = 10..11
+crosstab Sum(DEC)        4..6      sql     'A' 5.0999, total 5.0999
+        container: Sum(DEC) = 4..6
+crosstab Sum(DEC)        102..104  sql     'B' 103.5, total 103.5
+        container: Sum(DEC) = 102..104
+crosstab Average(DEC)    1..2      rows    'A' 1.274975, total 1.274975
+        container: Average(DEC) = 1..2
+crosstab Average(DEC)    17..18    rows    'B' 17.25, total 17.25
+        container: Average(DEC) = 17..18
+filters: table VS = SelectionListVSAssembly on P, SelectionListVSAssembly on M
+table VS                 ''        sql     (15) 6, 12-25
+        container: P '' | M ''
+table VS                 'null'    sql     (1) 10
+        container: P 'null' | M 'null'
