@@ -518,4 +518,52 @@ class Para_VS_Spec extends Specification{
      expect:
       vstest.compareImage(null)
    }
+
+   /*
+    Bug #81110: a Text whose value has text around a multi-select variable (Sum($(Check1)),
+    pre $(Check1) post) keeps the previously shown value while it is still selected, and moves
+    to the first selected value only when the previous one is deselected. Check1 is a check box
+    with the embedded values A and B, nothing selected at first.
+    Step 2 sends the selection in list order [A, B], as a script or a bookmark sets it: the
+    first selected value is then A, so the bug (falling back to the first selected value)
+    shows as Sum(A). Clicks in the viewer send the click order [B, A], which hides the bug.
+   */
+   def 'Para_dynamicMultiSelect'() {
+      given:
+      caseName = specificationContext.currentIteration.name
+      vstest = new ViewsheetTest('1^128^__NULL__^ParaVS/Para_dynamicMultiSelect', caseName)
+      vstest.initVS(null)
+
+      when: 'select B'
+      selectCheck1(['B'])
+
+      then:
+      texts() == ['Sum(B)', 'pre B post']
+
+      when: 'also select A, the previous value B is still selected'
+      selectCheck1(['A', 'B'])
+
+      then:
+      texts() == ['Sum(B)', 'pre B post']
+
+      when: 'deselect B, only A is left'
+      selectCheck1(['A'])
+
+      then:
+      texts() == ['Sum(A)', 'pre A post']
+
+      cleanup:
+      vstest?.closeVS()
+   }
+
+   /** set the selection of Check1 as the viewer does (VSInputService.singleApplySelection) */
+   private static void selectCheck1(List<String> values) {
+      vstest.viewsheetResource.applyInput('Check1', values as Object[], vstest.principal)
+   }
+
+   /** the texts that Text1 and Text2 show */
+   private static List<String> texts() {
+      def vs = vstest.viewsheetResource.getRuntimeViewsheet(vstest.principal).getViewsheet()
+      ['Text1', 'Text2'].collect { vs.getAssembly(it).getVSAssemblyInfo().getText() }
+   }
 }
